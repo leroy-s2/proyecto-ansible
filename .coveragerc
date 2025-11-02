@@ -1,3 +1,0 @@
-[report]
-skip_empty = True
-omit = *_pytest.py

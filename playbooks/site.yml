@@ -1,0 +1,66 @@
+---
+# Playbook maestro para configurar toda la infraestructura
+# gamecenter.lan
+# Uso: ansible-playbook -i inventories/production.yml playbooks/site.yml
+
+- name: "==== FASE 1: Configurar OPNsense Router ===="
+  import_playbook: opnsense/opnsense.yml
+  tags:
+    - opnsense
+    - infrastructure
+
+- name: "==== FASE 2: Configurar Zentyal Server ===="
+  import_playbook: zentyal/zentyal_setup.yml
+  tags:
+    - zentyal
+    - infrastructure
+
+- name: "==== FASE 3: Configurar clientes Ubuntu ===="
+  import_playbook: clients/ubuntu_setup.yml
+  tags:
+    - clients
+    - ubuntu
+
+- name: "==== FASE 4: Configurar clientes Windows ===="
+  import_playbook: clients/windows_setup.yml
+  tags:
+    - clients
+    - windows
+
+- name: "==== RESUMEN FINAL ===="
+  hosts: localhost
+  gather_facts: no
+  tasks:
+    - name: Mostrar resumen de la infraestructura
+      debug:
+        msg:
+          - "╔═══════════════════════════════════════════════════════════════╗"
+          - "║         CONFIGURACIÓN COMPLETA DE INFRAESTRUCTURA             ║"
+          - "║                   gamecenter.lan                              ║"
+          - "╚═══════════════════════════════════════════════════════════════╝"
+          - ""
+          - "✅ OPNsense Router configurado (192.168.1.1)"
+          - "   - DHCPv6 (Kea) activo"
+          - "   - DNS (Unbound) con DNS64"
+          - "   - Forwarding a Zentyal"
+          - ""
+          - "✅ Zentyal Server configurado (192.168.1.10)"
+          - "   - Active Directory"
+          - "   - Servidor DNS"
+          - "   - Usuarios y grupos creados"
+          - ""
+          - "✅ Clientes Ubuntu configurados"
+          - "   - Unidos al dominio"
+          - "   - Software instalado"
+          - ""
+          - "✅ Clientes Windows configurados"
+          - "   - Unidos al dominio"
+          - "   - Software instalado"
+          - ""
+          - "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          - "Próximos pasos:"
+          - "1. Verifica la conectividad entre todos los equipos"
+          - "2. Prueba el login con usuarios del dominio"
+          - "3. Configura aplicaciones específicas"
+          - "4. Establece políticas de grupo (GPO) si es necesario"
+          - "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"

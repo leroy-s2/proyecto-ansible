@@ -1,0 +1,246 @@
+---
+# Playbook para configurar clientes Ubuntu
+# Une al dominio y configura software base
+# Uso: ansible-playbook -i inventories/production.yml playbooks/clients/ubuntu_setup.yml
+
+- name: Configurar clientes Ubuntu
+  hosts: ubuntu_clients
+  gather_facts: yes
+  become: yes
+  
+  tasks:
+    # =========================================================================
+    # FASE 1: Actualización del sistema
+    # =========================================================================
+    - name: Actualizar cache de paquetes
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+      tags:
+        - preparation
+
+    - name: Actualizar todos los paquetes
+      apt:
+        upgrade: dist
+        autoclean: yes
+        autoremove: yes
+      tags:
+        - preparation
+        - updates
+
+    # =========================================================================
+    # FASE 2: Instalar paquetes base
+    # =========================================================================
+    - name: Instalar paquetes base
+      apt:
+        name: "{{ ubuntu_packages_base }}"
+        state: present
+      tags:
+        - packages
+
+    - name: Instalar paquetes de escritorio
+      apt:
+        name: "{{ ubuntu_packages_desktop }}"
+        state: present
+      when: ansible_env.DISPLAY is defined
+      tags:
+        - packages
+        - desktop
+
+    - name: Instalar paquetes de desarrollo
+      apt:
+        name: "{{ ubuntu_packages_dev }}"
+        state: present
+      tags:
+        - packages
+        - development
+
+    # =========================================================================
+    # FASE 3: Configurar red
+    # =========================================================================
+    - name: Configurar servidores DNS
+      template:
+        src: templates/ubuntu/resolved.conf.j2
+        dest: /etc/systemd/resolved.conf
+        mode: '0644'
+      tags:
+        - network
+      notify: Restart systemd-resolved
+      # Nota: Requiere template
+
+    # =========================================================================
+    # FASE 4: Unirse al dominio Active Directory
+    # =========================================================================
+    - name: Instalar paquetes para unirse al AD
+      apt:
+        name:
+          - realmd
+          - sssd
+          - sssd-tools
+          - libnss-sss
+          - libpam-sss
+          - adcli
+          - samba-common-bin
+          - krb5-user
+        state: present
+      when: ubuntu_ad_join.enabled
+      tags:
+        - ad
+        - domain
+
+    - name: Unirse al dominio Active Directory
+      command: >
+        realm join {{ ubuntu_ad_join.domain }}
+        --user={{ ubuntu_ad_join.ad_username | default('administrator') }}
+        --computer-ou={{ ubuntu_ad_join.ou_path | default('') }}
+      when: ubuntu_ad_join.enabled
+      tags:
+        - ad
+        - domain
+      # Nota: Requiere password interactivo o variable
+
+    - name: Configurar creación automática de home
+      lineinfile:
+        path: /etc/pam.d/common-session
+        line: "session required pam_mkhomedir.so skel=/etc/skel/ umask=0077"
+        insertafter: "session.*pam_unix.so"
+      when: ubuntu_ad_join.create_home_dirs
+      tags:
+        - ad
+
+    # =========================================================================
+    # FASE 5: Configurar SSH
+    # =========================================================================
+    - name: Configurar SSH
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+      loop:
+        - { regexp: '^#?PermitRootLogin', line: 'PermitRootLogin {{ "yes" if ubuntu_ssh.permit_root_login else "no" }}' }
+        - { regexp: '^#?PasswordAuthentication', line: 'PasswordAuthentication {{ "yes" if ubuntu_ssh.password_authentication else "no" }}' }
+        - { regexp: '^#?PubkeyAuthentication', line: 'PubkeyAuthentication {{ "yes" if ubuntu_ssh.pubkey_authentication else "no" }}' }
+      when: ubuntu_ssh.enabled
+      tags:
+        - ssh
+      notify: Restart SSH
+
+    # =========================================================================
+    # FASE 6: Configurar firewall
+    # =========================================================================
+    - name: Instalar UFW
+      apt:
+        name: ufw
+        state: present
+      when: ubuntu_firewall.enabled
+      tags:
+        - firewall
+
+    - name: Configurar política por defecto de UFW
+      ufw:
+        policy: "{{ ubuntu_firewall.default_policy }}"
+        state: enabled
+      when: ubuntu_firewall.enabled
+      tags:
+        - firewall
+
+    - name: Permitir SSH
+      ufw:
+        rule: allow
+        port: "{{ ubuntu_ssh.port | default(22) }}"
+        proto: tcp
+      when: ubuntu_firewall.allow_ssh
+      tags:
+        - firewall
+
+    - name: Configurar reglas personalizadas
+      ufw:
+        rule: allow
+        port: "{{ item.port }}"
+        proto: "{{ item.proto }}"
+        comment: "{{ item.comment | default(omit) }}"
+      loop: "{{ ubuntu_firewall.custom_rules }}"
+      when: ubuntu_firewall.enabled
+      tags:
+        - firewall
+
+    # =========================================================================
+    # FASE 7: Configurar timezone y locale
+    # =========================================================================
+    - name: Configurar timezone
+      timezone:
+        name: "{{ ubuntu_system.timezone }}"
+      tags:
+        - system
+
+    - name: Configurar locale
+      locale_gen:
+        name: "{{ ubuntu_system.locale }}"
+        state: present
+      tags:
+        - system
+
+    # =========================================================================
+    # FASE 8: Configurar Docker (si está habilitado)
+    # =========================================================================
+    - name: Añadir usuarios al grupo docker
+      user:
+        name: "{{ item }}"
+        groups: docker
+        append: yes
+      loop: "{{ ubuntu_docker.add_users_to_group }}"
+      when: ubuntu_docker.enabled
+      tags:
+        - docker
+
+    # =========================================================================
+    # FASE 9: Configurar actualizaciones automáticas
+    # =========================================================================
+    - name: Instalar unattended-upgrades
+      apt:
+        name: unattended-upgrades
+        state: present
+      when: ubuntu_updates.auto_update
+      tags:
+        - updates
+
+    - name: Configurar actualizaciones automáticas
+      template:
+        src: templates/ubuntu/unattended-upgrades.j2
+        dest: /etc/apt/apt.conf.d/50unattended-upgrades
+      when: ubuntu_updates.auto_update
+      tags:
+        - updates
+      # Nota: Requiere template
+
+    # =========================================================================
+    # RESUMEN
+    # =========================================================================
+    - name: Resumen de configuración
+      debug:
+        msg:
+          - "==================================================================="
+          - "Configuración de Ubuntu completada"
+          - "==================================================================="
+          - "Hostname: {{ ansible_hostname }}"
+          - "IP: {{ ansible_default_ipv4.address }}"
+          - "Dominio: {{ ubuntu_ad_join.domain if ubuntu_ad_join.enabled else 'No unido' }}"
+          - ""
+          - "Próximos pasos:"
+          - "- Reinicia el equipo para aplicar todos los cambios"
+          - "- Verifica que puedas hacer login con usuarios del dominio"
+          - "- Configura aplicaciones específicas según necesites"
+          - "==================================================================="
+      tags:
+        - always
+
+  handlers:
+    - name: Restart systemd-resolved
+      service:
+        name: systemd-resolved
+        state: restarted
+
+    - name: Restart SSH
+      service:
+        name: sshd
+        state: restarted

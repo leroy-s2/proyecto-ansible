@@ -1,0 +1,150 @@
+---
+# Variables para Zentyal Server
+# Servidor de Directorio Activo y DNS para gamecenter.lan
+
+# Configuración general de Zentyal
+zentyal_config:
+  domain: "gamecenter.lan"
+  netbios_name: "GAMECENTER"
+  workgroup: "GAMECENTER"
+  ip_address: "192.168.1.10"
+  netmask: "255.255.255.0"
+  gateway: "192.168.1.1"
+  dns_forwarders:
+    - "1.1.1.1"
+    - "1.0.0.1"
+
+# Módulos de Zentyal a instalar/configurar
+zentyal_modules_enabled:
+  - name: dns
+    priority: 1
+    description: "Servidor DNS autoritativo"
+  - name: dhcp
+    priority: 2
+    description: "Servidor DHCP para clientes IPv4"
+  - name: samba
+    priority: 3
+    description: "Active Directory (AD)"
+  - name: users
+    priority: 4
+    description: "Gestión de usuarios y grupos"
+  # Módulos opcionales:
+  # - name: mail
+  #   priority: 5
+  #   description: "Servidor de correo"
+  # - name: webmail
+  #   priority: 6
+  #   description: "Webmail (SOGo)"
+
+# Configuración de DNS
+zentyal_dns:
+  # Zonas DNS
+  zones:
+    - name: "gamecenter.lan"
+      type: "master"
+      records:
+        - name: "zentyal"
+          type: "A"
+          value: "192.168.1.10"
+        - name: "opnsense"
+          type: "A"
+          value: "192.168.1.1"
+        - name: "fileserver"
+          type: "A"
+          value: "192.168.1.20"
+        # Añade más registros según necesites
+        
+  # DNS dinámico (para DHCP)
+  dynamic_dns: true
+
+# Configuración de DHCP (solo IPv4, IPv6 lo gestiona OPNsense)
+zentyal_dhcp:
+  enabled: false  # Deshabilitado porque OPNsense gestiona DHCP
+  # Si quisieras habilitarlo:
+  # ranges:
+  #   - interface: "eth0"
+  #     subnet: "192.168.1.0/24"
+  #     range_start: "192.168.1.100"
+  #     range_end: "192.168.1.200"
+  #     gateway: "192.168.1.1"
+  #     dns: "192.168.1.10"
+  #     domain: "gamecenter.lan"
+
+# Configuración de Samba/Active Directory
+zentyal_samba:
+  mode: "adc"  # Active Directory Domain Controller
+  domain: "GAMECENTER"
+  realm: "GAMECENTER.LAN"
+  netbios_name: "ZENTYAL"
+  admin_password: "{{ vault_zentyal_admin_password }}"  # Usar Ansible Vault
+  
+  # Políticas de contraseñas
+  password_policy:
+    min_length: 8
+    complexity: true
+    max_age: 90
+    min_age: 1
+    history: 24
+
+# Usuarios por defecto a crear
+zentyal_users:
+  - username: "leroy"
+    firstname: "Leroy"
+    lastname: "User"
+    password: "{{ vault_leroy_password }}"  # Usar Ansible Vault
+    groups:
+      - "Domain Admins"
+      - "Administrators"
+  # Añade más usuarios según necesites
+  # - username: "user1"
+  #   firstname: "User"
+  #   lastname: "One"
+  #   password: "{{ vault_user1_password }}"
+  #   groups:
+  #     - "Domain Users"
+
+# Grupos por defecto a crear
+zentyal_groups:
+  - name: "IT Staff"
+    description: "Personal de TI"
+  - name: "Developers"
+    description: "Desarrolladores"
+  # Añade más grupos según necesites
+
+# Compartidos de red (shares)
+zentyal_shares:
+  - name: "Public"
+    path: "/home/samba/shares/public"
+    comment: "Carpeta pública"
+    guest_access: true
+    users:
+      - "Domain Users"
+  - name: "IT"
+    path: "/home/samba/shares/it"
+    comment: "Carpeta de TI"
+    guest_access: false
+    users:
+      - "IT Staff"
+  # Añade más shares según necesites
+
+# Configuración de correo (opcional)
+# zentyal_mail:
+#   enabled: false
+#   domain: "gamecenter.lan"
+#   relay_host: "smtp.gmail.com"
+#   relay_port: 587
+#   relay_user: "tu_email@gmail.com"
+#   relay_password: "{{ vault_relay_password }}"
+
+# Backup automático
+zentyal_backup:
+  enabled: true
+  destination: "/backup/zentyal"
+  schedule: "0 2 * * *"  # Diario a las 2 AM
+  retention_days: 30
+
+# Actualizaciones automáticas
+zentyal_updates:
+  auto_update: true
+  auto_security_updates: true
+  reboot_if_required: false  # Cambiar a true si quieres reboot automático

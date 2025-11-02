@@ -1,0 +1,52 @@
+# Ejemplo de Playbook Mínimo para Pruebas
+#
+# Este es un playbook más simple que solo verifica la conectividad
+# y lista la configuración actual. Úsalo para probar que todo funciona.
+#
+# Uso: ansible-playbook -i inventory.yml test_connection.yml
+
+---
+- name: Probar conexión con OPNsense
+  hosts: opnsense_routers
+  gather_facts: no
+  
+  tasks:
+    - name: Verificar conexión con la API
+      oxlorg.opnsense.list:
+        target: 'system'
+      register: system_info
+      
+    - name: Mostrar información del sistema
+      ansible.builtin.debug:
+        msg: "Conexión exitosa con OPNsense"
+      when: not system_info.failed
+
+    - name: Listar configuración actual de Unbound
+      oxlorg.opnsense.list:
+        target: 'unbound_general'
+      register: unbound_config
+      
+    - name: Mostrar configuración de Unbound
+      ansible.builtin.debug:
+        var: unbound_config.data
+      when: unbound_config.data is defined
+
+    - name: Listar subredes DHCP actuales
+      oxlorg.opnsense.list:
+        target: 'dhcp_subnet'
+      register: dhcp_subnets
+      
+    - name: Mostrar subredes DHCP
+      ansible.builtin.debug:
+        var: dhcp_subnets.data
+      when: dhcp_subnets.data is defined
+
+    - name: Listar forwards de DNS actuales
+      oxlorg.opnsense.list:
+        target: 'unbound_forward'
+      register: dns_forwards
+      
+    - name: Mostrar forwards de DNS
+      ansible.builtin.debug:
+        var: dns_forwards.data
+      when: dns_forwards.data is defined

@@ -1,232 +1,352 @@
-# Ansible Collection to manage OPNsense Firewalls
+# 🏰 Infraestructura gamecenter.lan con Ansible
 
-[![Lint Python](https://github.com/O-X-L/ansible-opnsense/actions/workflows/lint-python.yml/badge.svg)](https://github.com/O-X-L/ansible-opnsense/actions/workflows/lint-python.yml)
-[![Lint Ansible](https://github.com/O-X-L/ansible-opnsense/actions/workflows/lint-ansible.yml/badge.svg)](https://github.com/O-X-L/ansible-opnsense/actions/workflows/lint-ansible.yml)
-[![Unit Test Status](https://github.com/O-X-L/ansible-opnsense/actions/workflows/unit_test.yml/badge.svg)](https://github.com/O-X-L/ansible-opnsense/actions/workflows/unit_test.yml)
-[![Ansible Galaxy](https://badges.oss.oxl.app/galaxy.badge.svg)](https://galaxy.ansible.com/ui/repo/published/oxlorg/opnsense)
+Proyecto de automatización completa para una infraestructura de red con OPNsense, Zentyal (Active Directory + DNS) y clientes Ubuntu/Windows.
 
-**Functional Tests**: 
+---
 
-* Status: [![Functional Test Status](https://badges.oss.oxl.app/oxlorg.opnsense.collection.test.svg)](https://github.com/O-X-L/ansible-opnsense/actions/workflows/functional_test_result.yml) |
-[![Functional-Tests](https://github.com/O-X-L/ansible-opnsense/actions/workflows/functional_test_result.yml/badge.svg)](https://github.com/O-X-L/ansible-opnsense/actions/workflows/functional_test_result.yml)
-* Logs: [API](https://ci.oss.oxl.app/api/job/ansible-test-collection-opnsense/logs?token=2b7bba30-9a37-4b57-be8a-99e23016ce70&lines=1000) |
-[Daily Archive](https://github.com/O-X-L/ansible-opnsense/actions/workflows/functional_test_result.yml)
+## 📊 Arquitectura
 
-Internal CI: [Tester Role](https://github.com/O-X-L/ansible-role-oxl-cicd) | [Jobs API](https://github.com/O-X-L/github-self-hosted-jobs-systemd)
-
-----
-
-## Requirements
-
-The [httpx python module](https://www.python-httpx.org/) is used for API communications!
-
-```bash
-python3 -m pip install --upgrade httpx
+```
+┌─────────────────────────────────────────────────────────────┐
+│                       INTERNET                              │
+│                     (IPv4 + IPv6)                           │
+└────────────────────────┬────────────────────────────────────┘
+                         │
+                         ▼
+              ┌──────────────────────┐
+              │  OPNsense Router     │
+              │  192.168.1.1         │
+              │  fd00:10::1          │
+              │                      │
+              │  - DHCPv6 (Kea)      │
+              │  - DNS (Unbound)     │
+              │  - DNS64             │
+              │  - Router Adverts    │
+              └──────────┬───────────┘
+                         │
+        ┌────────────────┴─────────────────┐
+        │          LAN (192.168.1.0/24)    │
+        │          IPv6 (fd00:10::/64)     │
+        └─┬────────────┬──────────────┬────┘
+          │            │              │
+          ▼            ▼              ▼
+    ┌─────────┐  ┌──────────┐  ┌──────────┐
+    │ Zentyal │  │  Ubuntu  │  │ Windows  │
+    │ Server  │  │ Clients  │  │ Clients  │
+    │         │  │          │  │          │
+    │ - AD DC │  │ - Domain │  │ - Domain │
+    │ - DNS   │  │   Member │  │   Member │
+    │ - DHCP* │  │          │  │          │
+    └─────────┘  └──────────┘  └──────────┘
+     .10           .100+          .150+
 ```
 
-Then - install the collection itself:
+---
+
+## 📁 Estructura del Proyecto
+
+```
+ansible-opnsense/
+├── README.md                      # Este archivo
+├── ansible.cfg                    # Configuración de Ansible
+├── check_requirements.sh          # ⭐ Script de verificación de requisitos
+├── setup.sh                       # Script de setup automático
+│
+├── docs/                          # 📚 Documentación
+│   ├── README.md                  # Índice de documentación
+│   ├── README_CONFIGURACION.md    # Guía de inicio rápido
+│   ├── SETUP_GUIDE.md             # Guía completa
+│   ├── COMMANDS.md                # Referencia de comandos
+│   ├── ARQUITECTURA.md            # Diagramas detallados
+│   ├── CONFIGURE_CLIENTS.md       # ⭐ Documentación clientes (Dominio + Veyon)
+│   └── QUICKSTART_CLIENTS.md      # ⭐ Guía rápida para clientes
+│
+├── inventories/                   # 🗂️ Inventarios
+│   ├── production.yml             # Inventario principal (OPNsense, Zentyal, Clientes)
+│   └── clients_example.yml        # ⭐ Ejemplo de inventario para clientes
+│
+├── playbooks/                     # 📜 Playbooks de Ansible
+│   ├── site.yml                   # Playbook maestro (ejecuta todo)
+│   ├── configure_clients.yml      # ⭐ Configurar clientes (Dominio + Veyon)
+│   ├── opnsense/                  # Playbooks de OPNsense
+│   │   ├── opnsense.yml           # Configuración principal
+│   │   └── test_connection.yml    # Test de conectividad
+│   ├── zentyal/                   # Playbooks de Zentyal
+│   │   └── zentyal_setup.yml      # Configuración de Zentyal (AD + DNS)
+│   ├── clients/                   # Playbooks de clientes
+│   │   ├── ubuntu_setup.yml       # Configuración de Ubuntu
+│   │   └── windows_setup.yml      # Configuración de Windows
+│   └── templates/                 # Templates Jinja2
+│       └── resolv.conf.j2         # Template DNS para Ubuntu
+│
+├── group_vars/                    # 🔧 Variables por grupos
+│   ├── opnsense/                  # Variables de OPNsense
+│   │   ├── all.yml                # Interfaces y configuración general
+│   │   ├── dhcp.yml               # DHCPv6 (Kea)
+│   │   └── dns.yml                # Unbound DNS
+│   ├── zentyal/                   # Variables de Zentyal
+│   │   └── all.yml                # AD, DNS, usuarios, grupos, shares
+│   └── clients/                   # Variables de clientes
+│       ├── ubuntu.yml             # Configuración de Ubuntu
+│       └── windows.yml            # Configuración de Windows
+│
+├── host_vars/                     # 🖥️ Variables por host (vacío por ahora)
+├── roles/                         # 🎭 Roles de Ansible (para futuro)
+│
+└── plugins/                       # 🔌 Plugins de la colección oxlorg.opnsense
+    ├── modules/                   # Módulos de Ansible
+    └── module_utils/              # Utilidades
+```
+
+---
+
+## 🚀 Inicio Rápido
+
+### Requisitos previos
+
+1. **Python 3** y **Ansible** instalados
+2. Colección **oxlorg.opnsense** instalada
+3. Credenciales de API de OPNsense configuradas
+
+### Setup automático (recomendado)
 
 ```bash
-# latest version:
-ansible-galaxy collection install git+https://github.com/O-X-L/ansible-opnsense.git
+./setup.sh
+```
 
-# stable/tested version:
-ansible-galaxy collection install git+https://github.com/O-X-L/ansible-opnsense.git,25.3.7
-## OR
+Este script instalará todas las dependencias y configurará las credenciales.
+
+### Setup manual
+
+```bash
+# 1. Instalar dependencias
+pip3 install httpx ansible
+
+# 2. Instalar colección de OPNsense
 ansible-galaxy collection install oxlorg.opnsense
+
+# 3. Configurar credenciales de API
+mkdir -p ~/.opnsense
+echo "tu_api_key tu_api_secret" > ~/.opnsense/api_credentials.txt
+chmod 600 ~/.opnsense/api_credentials.txt
+
+# 4. Editar el inventario
+nano inventories/production.yml
+# Ajusta las IPs y credenciales
 ```
 
-----
+---
 
-## Usage
+## 📖 Uso
 
-See: [Docs](https://ansible-opnsense.oxl.app)
+### Configurar toda la infraestructura
 
-[![Docs Uptime](https://status.oxl.at/api/v1/endpoints/4--ansibleguy_ansible-collection---opnsense-documentation/uptimes/7d/badge.svg)](https://status.oxl.at/endpoints/4--ansibleguy_ansible-collection---opnsense-documentation)
+```bash
+# Ejecutar TODO (OPNsense + Zentyal + Clientes)
+ansible-playbook -i inventories/production.yml playbooks/site.yml
 
-If you DO NOT want to use Ansible - [this fork](https://github.com/O-X-L/opnsense-api-client) provides you with a raw Python3 interface.
+# Modo check (ver qué cambiaría)
+ansible-playbook -i inventories/production.yml playbooks/site.yml --check
+```
 
-----
+### Configurar solo componentes específicos
 
-## Contribute
+```bash
+# Solo OPNsense
+ansible-playbook -i inventories/production.yml playbooks/opnsense/opnsense.yml
 
-Feel free to contribute to this project using [pull-requests](https://github.com/O-X-L/ansible-opnsense/pulls), [issues](https://github.com/O-X-L/ansible-opnsense/issues) and [discussions](https://github.com/O-X-L/ansible-opnsense/discussions)!
+# Solo Zentyal
+ansible-playbook -i inventories/production.yml playbooks/zentyal/zentyal_setup.yml
 
-See also: [Contributing](https://github.com/O-X-L/ansible-opnsense/blob/latest/CONTRIBUTING.md)
+# Solo clientes Ubuntu
+ansible-playbook -i inventories/production.yml playbooks/clients/ubuntu_setup.yml
 
-<img src="https://contrib.rocks/image?repo=O-X-L/ansible-opnsense&max=7" />
+# Solo clientes Windows
+ansible-playbook -i inventories/production.yml playbooks/clients/windows_setup.yml
 
-----
+# ⭐ Configurar clientes (Unir al Dominio + Instalar Veyon)
+ansible-playbook -i inventories/clients.yml playbooks/configure_clients.yml
+```
 
-## Version Support
+### Usar tags para tareas específicas
 
-We try that the `oxlorg.opnsense` modules always support the latest version of OPNSense.
+```bash
+# Solo instalar paquetes en OPNsense
+ansible-playbook -i inventories/production.yml playbooks/site.yml --tags packages
 
-If an API changed, the current module-implementation might fail for firewalls running an older firmware.
+# Solo configurar DNS
+ansible-playbook -i inventories/production.yml playbooks/site.yml --tags dns
 
-As [this project is unfunded](https://github.com/O-X-L/ansible-opnsense/discussions/199) we do not actively check for API-changes - if you find missing functionalities you need/want to have please [report it](https://github.com/O-X-L/ansible-opnsense/issues)!
+# Solo configurar infraestructura (OPNsense + Zentyal)
+ansible-playbook -i inventories/production.yml playbooks/site.yml --tags infrastructure
 
-----
+# Solo configurar clientes
+ansible-playbook -i inventories/production.yml playbooks/site.yml --tags clients
+```
 
+---
 
-## Modules
+## 🎯 Componentes
 
-**Development States**:
+### 1️⃣ OPNsense (Router/Firewall)
 
-not implemented => development => [testing](https://github.com/O-X-L/ansible-opnsense/tree/latest/tests) => [unstable (_practical testing_)](https://github.com/O-X-L/ansible-opnsense/discussions/85) => stable
+**IP:** `192.168.1.1` (IPv4) + `fd00:10::1` (IPv6)
 
-### Implemented
+**Servicios configurados:**
+- ✅ DHCPv6 (Kea) - Rango: `fd00:10::1000` - `fd00:10::2000`
+- ✅ DNS (Unbound) con DNS64
+- ✅ Forwarding DNS: `gamecenter.lan` → `192.168.1.10` (Zentyal)
+- ⚠️ Router Advertisements (configurar manualmente en GUI)
 
+**Configuración:** `group_vars/opnsense/`
 
-| Function                  | Module                                                                 | Usage                                                                                                           | State    |
-|:--------------------------|:-----------------------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------|:---------|
-| **Base**                  | oxlorg.opnsense.list                                               | [Docs](https://ansible-opnsense.oxl.app/general/list.html)                                                      | stable   |
-| **Base**                  | oxlorg.opnsense.reload                                             | [Docs](https://ansible-opnsense.oxl.app/general/reload.html)                                                    | stable   |
-| **Raw**                   | oxlorg.opnsense.raw                                                | [Docs](https://ansible-opnsense.oxl.app/general/raw.html)                                                       | unstable |
-| **Services**              | oxlorg.opnsense.service                                            | [Docs](https://ansible-opnsense.oxl.app/general/service.html)                                                   | stable   |
-| **Alias**                 | oxlorg.opnsense.alias                                              | [Docs](https://ansible-opnsense.oxl.app/modules/alias.html)                                                     | stable   | 
-| **Alias**                 | oxlorg.opnsense.alias_multi                                        | [Docs](https://ansible-opnsense.oxl.app/modules/alias_multi.html)                                               | stable   |
-| **Alias**                 | oxlorg.opnsense.alias_purge                                        | [Docs](https://ansible-opnsense.oxl.app/modules/alias_multi.html#oxlorg-opnsense-alias-purge)                   | unstable |
-| **Rules**                 | oxlorg.opnsense.rule                                               | [Docs](https://ansible-opnsense.oxl.app/modules/rule.html)                                                      | stable   |
-| **Rules**                 | oxlorg.opnsense.rule_multi                                         | [Docs](https://ansible-opnsense.oxl.app/modules/rule_multi.html)                                                | stable   |
-| **Rules**                 | oxlorg.opnsense.rule_purge                                         | [Docs](https://ansible-opnsense.oxl.app/modules/rule_multi.html#oxlorg-opnsense-rule-purge)                     | unstable |
-| **Rule Interface Groups** | oxlorg.opnsense.rule_interface_group                               | [Docs](https://ansible-opnsense.oxl.app/modules/rule_interface_group.html#oxlorg-opnsense-rule-interface-group) | stable |
-| **Savepoints**            | oxlorg.opnsense.savepoint                                          | [Docs](https://ansible-opnsense.oxl.app/modules/savepoint.html)                                                 | stable   |
-| **Packages**              | oxlorg.opnsense.package                                            | [Docs](https://ansible-opnsense.oxl.app/modules/package.html)                                                   | stable   |
-| **System**                | oxlorg.opnsense.system                                             | [Docs](https://ansible-opnsense.oxl.app/modules/system.html)                                                    | stable   |
-| **Cron-Jobs**             | oxlorg.opnsense.cron                                               | [Docs](https://ansible-opnsense.oxl.app/modules/cron.html)                                                      | stable   |
-| **Routes**                | oxlorg.opnsense.route                                              | [Docs](https://ansible-opnsense.oxl.app/modules/routing.html)                                                   | stable   |
-| **Gateways**              | oxlorg.opnsense.gateway                                            | [Docs](https://ansible-opnsense.oxl.app/modules/routing.html)                                                   | stable |
-| **DNS**                   | oxlorg.opnsense.unbound_general                                    | [Docs](https://ansible-opnsense.oxl.app/modules/unbound_general.html)                                           | stable   |
-| **DNS**                   | oxlorg.opnsense.unbound_acl                                        | [Docs](https://ansible-opnsense.oxl.app/modules/unbound_acl.html)                                               | stable   |
-| **DNS**                   | oxlorg.opnsense.unbound_forward                                    | [Docs](https://ansible-opnsense.oxl.app/modules/unbound_forwarding.html)                                        | stable   |
-| **DNS**                   | oxlorg.opnsense.unbound_dot                                        | [Docs](https://ansible-opnsense.oxl.app/modules/unbound_dot.html)                                               | stable   |
-| **DNS**                   | oxlorg.opnsense.unbound_host                                       | [Docs](https://ansible-opnsense.oxl.app/modules/unbound_host.html)                                              | stable   |
-| **DNS**                   | oxlorg.opnsense.unbound_host_alias                                 | [Docs](https://ansible-opnsense.oxl.app/modules/unbound_host_alias.html)                                        | stable   |
-| **DNS**                   | oxlorg.opnsense.unbound_dnsbl                                      | [Docs](https://ansible-opnsense.oxl.app/modules/unbound_host_alias.html)                                        | stable |
-| **Syslog**                | oxlorg.opnsense.syslog                                             | [Docs](https://ansible-opnsense.oxl.app/modules/syslog.html)                                                    | stable   |
-| **IPSec**                 | oxlorg.opnsense.ipsec_connection, oxlorg.opnsense.ipsec_tunnel | [Docs](https://ansible-opnsense.oxl.app/modules/ipsec.html)                                                     | stable   |
-| **IPSec**                 | oxlorg.opnsense.ipsec_pool, oxlorg.opnsense.ipsec_network      | [Docs](https://ansible-opnsense.oxl.app/modules/ipsec.html)                                                     | stable   |
-| **IPSec**                 | oxlorg.opnsense.ipsec_auth_local                                   | [Docs](https://ansible-opnsense.oxl.app/modules/ipsec.html)                                                     | stable   |
-| **IPSec**                 | oxlorg.opnsense.ipsec_auth_remote                                  | [Docs](https://ansible-opnsense.oxl.app/modules/ipsec.html)                                                     | stable   |
-| **IPSec**                 | oxlorg.opnsense.ipsec_child                                        | [Docs](https://ansible-opnsense.oxl.app/modules/ipsec.html)                                                     | stable   |
-| **IPSec**                 | oxlorg.opnsense.ipsec_vti                                          | [Docs](https://ansible-opnsense.oxl.app/modules/ipsec.html)                                                     | stable   |
-| **IPSec**                 | oxlorg.opnsense.ipsec_cert                                         | [Docs](https://ansible-opnsense.oxl.app/modules/ipsec.html)                                                     | stable   |
-| **IPSec**                 | oxlorg.opnsense.ipsec_psk                                          | [Docs](https://ansible-opnsense.oxl.app/modules/ipsec.html)                                                     | stable   |
-| **IPSec**                 | oxlorg.opnsense.ipsec_manual_spd                                   | [Docs](https://ansible-opnsense.oxl.app/modules/ipsec.html)                                                     | stable   |
-| **IPSec**                 | oxlorg.opnsense.general                                            | [Docs](https://ansible-opnsense.oxl.app/modules/ipsec.html)                                                     | unstable |
-| **Traffic Shaper**        | oxlorg.opnsense.shaper_pipe                                        | [Docs](https://ansible-opnsense.oxl.app/modules/shaper.html)                                                    | stable   |
-| **Traffic Shaper**        | oxlorg.opnsense.shaper_queue                                       | [Docs](https://ansible-opnsense.oxl.app/modules/shaper.html)                                                    | stable   |
-| **Traffic Shaper**        | oxlorg.opnsense.shaper_rule                                        | [Docs](https://ansible-opnsense.oxl.app/modules/shaper.html)                                                    | stable   |
-| **Monit**                 | oxlorg.opnsense.monit_service                                      | [Docs](https://ansible-opnsense.oxl.app/modules/monit.html)                                                     | stable   |
-| **Monit**                 | oxlorg.opnsense.monit_alert                                        | [Docs](https://ansible-opnsense.oxl.app/modules/monit.html)                                                     | stable   |
-| **Monit**                 | oxlorg.opnsense.monit_test                                         | [Docs](https://ansible-opnsense.oxl.app/modules/monit.html)                                                     | stable   |
-| **WireGuard**             | oxlorg.opnsense.wireguard_server                                   | [Docs](https://ansible-opnsense.oxl.app/modules/wireguard.html)                                                 | stable   |
-| **WireGuard**             | oxlorg.opnsense.wireguard_peer                                     | [Docs](https://ansible-opnsense.oxl.app/modules/wireguard.html)                                                 | stable   |
-| **WireGuard**             | oxlorg.opnsense.wireguard_show                                     | [Docs](https://ansible-opnsense.oxl.app/modules/wireguard.html)                                                 | stable   |
-| **WireGuard**             | oxlorg.opnsense.wireguard_general                                  | [Docs](https://ansible-opnsense.oxl.app/modules/wireguard.html)                                                 | stable   |
-| **Interfaces**            | oxlorg.opnsense.interface_vlan                                     | [Docs](https://ansible-opnsense.oxl.app/modules/interface.html)                                                 | stable   |
-| **Interfaces**            | oxlorg.opnsense.interface_vxlan                                    | [Docs](https://ansible-opnsense.oxl.app/modules/interface.html)                                                 | stable   |
-| **Interfaces**            | oxlorg.opnsense.interface_vip                                      | [Docs](https://ansible-opnsense.oxl.app/modules/interface.html)                                                 | stable   |
-| **Interfaces**            | oxlorg.opnsense.interface_lagg                                     | [Docs](https://ansible-opnsense.oxl.app/modules/interface.html)                                                 | stable |
-| **Interfaces**            | oxlorg.opnsense.interface_loopback                                 | [Docs](https://ansible-opnsense.oxl.app/modules/interface.html)                                                 | stable |
-| **Interfaces**            | oxlorg.opnsense.interface_gre                                      | [Docs](https://ansible-opnsense.oxl.app/modules/interface.html)                                                 | stable   |
-| **Interfaces**            | oxlorg.opnsense.interface_bridge                                   | [Docs](https://ansible-opnsense.oxl.app/modules/interface.html)                                                 | unstable |
-| **Interfaces**            | oxlorg.opnsense.interface_gif                                      | [Docs](https://ansible-opnsense.oxl.app/modules/interface.html)                                                 | unstable |
-| **NAT**                   | oxlorg.opnsense.nat_source                                         | [Docs](https://ansible-opnsense.oxl.app/modules/source_nat.html)                                                | stable   |
-| **NAT**                   | oxlorg.opnsense.nat_one_to_one                                     | [Docs](https://ansible-opnsense.oxl.app/modules/one_to_one.html)                                                | stable |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_diagnostic                                     | [Docs](https://ansible-opnsense.oxl.app/modules/frr_diagnostic.html)                                            | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_general                                        | [Docs](https://ansible-opnsense.oxl.app/modules/frr_general.html)                                               | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_bfd_general                                    | [Docs](https://ansible-opnsense.oxl.app/modules/frr_bfd.html#oxlorg-opnsense-frr-bfd-general)                   | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_bfd_neighbor                                   | [Docs](https://ansible-opnsense.oxl.app/modules/frr_bfd.html#oxlorg-opnsense-frr-bfd-neighbor)              | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_bgp_general                                    | [Docs](https://ansible-opnsense.oxl.app/modules/frr_bgp.html#oxlorg-opnsense-frr-bgp-general)               | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_bgp_neighbor                                   | [Docs](https://ansible-opnsense.oxl.app/modules/frr_bgp.html#oxlorg-opnsense-frr-bgp-neighbor)              | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_bgp_prefix_list                                | [Docs](https://ansible-opnsense.oxl.app/modules/frr_bgp.html#oxlorg-opnsense-frr-bgp-prefix-list)           | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_bgp_route_map                                  | [Docs](https://ansible-opnsense.oxl.app/modules/frr_bgp.html#oxlorg-opnsense-frr-bgp-route-map)             | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_bgp_community_list                             | [Docs](https://ansible-opnsense.oxl.app/modules/frr_bgp.html#oxlorg-opnsense-frr-bgp-community-list)        | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_bgp_as_path                                    | [Docs](https://ansible-opnsense.oxl.app/modules/frr_bgp.html#oxlorg-opnsense-frr-bgp-as-path)               | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_bgp_redistribution                             | [Docs](https://ansible-opnsense.oxl.app/modules/frr_bgp.html#oxlorg-opnsense-frr-bgp-redistribution)        | stable |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_bgp_peer_group                                 | [Docs](https://ansible-opnsense.oxl.app/modules/frr_bgp.html#oxlorg-opnsense-frr-bgp-peer-group)            | stable |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf_general                                   | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf-general)             | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf_prefix_list                               | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf-prefix-list)         | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf_route_map                                 | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf-route-map)           | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf_interface                                 | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf-interface)           | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf_network                                   | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf-network)             | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf_redistribution                            | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf-redistribution)      | stable |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf3_general                                  | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf3-general)            | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf3_prefix_list                              | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf3-prefix-list)        | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf3_route_map                                | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf3-route-map)          | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf3_interface                                | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf3-interface)          | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf3_network                                  | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf3-network)            | stable   |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_ospf3_redistribution                           | [Docs](https://ansible-opnsense.oxl.app/modules/frr_ospf.html#oxlorg-opnsense-frr-ospf3-redistribution)     | stable |
-| **Dynamic Routing**       | oxlorg.opnsense.frr_rip                                            | [Docs](https://ansible-opnsense.oxl.app/modules/frr_rip.html)                                                   | stable   |
-| **DNS**                   | oxlorg.opnsense.bind_general                                       | [Docs](https://ansible-opnsense.oxl.app/modules/bind.html#oxlorg-opnsense-bind-general)                     | stable   |
-| **DNS**                   | oxlorg.opnsense.bind_blocklist                                     | [Docs](https://ansible-opnsense.oxl.app/modules/bind.html#oxlorg-opnsense-bind-blocklist)                   | stable   |
-| **DNS**                   | oxlorg.opnsense.bind_acl                                           | [Docs](https://ansible-opnsense.oxl.app/modules/bind.html#oxlorg-opnsense-bind-acl)                         | stable   |
-| **DNS**                   | oxlorg.opnsense.bind_domain                                        | [Docs](https://ansible-opnsense.oxl.app/modules/bind.html#oxlorg-opnsense-bind-domain)                      | stable   |
-| **DNS**                   | oxlorg.opnsense.bind_record                                        | [Docs](https://ansible-opnsense.oxl.app/modules/bind.html#oxlorg-opnsense-bind-record)                      | stable   |
-| **DNS**                   | oxlorg.opnsense.bind_record_multi                                  | [Docs](https://ansible-opnsense.oxl.app/modules/bind.html#oxlorg-opnsense-bind-record-multi)                | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_general                                   | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id2)                                              | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_cache                                     | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id3)                                              | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_parent                                    | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id4)                                              | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_traffic                                   | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id5)                                              | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_forward                                   | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id7)                                              | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_acl                                       | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id8)                                              | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_icap                                      | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id9)                                              | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_auth                                      | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id10)                                             | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_remote_acl                                | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id12)                                             | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_pac_proxy                                 | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id14)                                             | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_pac_match                                 | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id15)                                             | stable   |
-| **Web Proxy**             | oxlorg.opnsense.webproxy_pac_rule                                  | [Docs](https://ansible-opnsense.oxl.app/modules/webproxy.html#id18)                                             | stable   |
-| **IDS/IPS**               | oxlorg.opnsense.ids_action                                         | [Docs](https://ansible-opnsense.oxl.app/modules/ids.html#id2)                                                   | stable   |
-| **IDS/IPS**               | oxlorg.opnsense.ids_general                                        | [Docs](https://ansible-opnsense.oxl.app/modules/ids.html#id3)                                                   | stable   |
-| **IDS/IPS**               | oxlorg.opnsense.ids_ruleset                                        | [Docs](https://ansible-opnsense.oxl.app/modules/ids.html#id4)                                                   | stable   |
-| **IDS/IPS**               | oxlorg.opnsense.ids_rule                                           | [Docs](https://ansible-opnsense.oxl.app/modules/ids.html#id5)                                                   | stable   |
-| **IDS/IPS**               | oxlorg.opnsense.ids_user_rule                                      | [Docs](https://ansible-opnsense.oxl.app/modules/ids.html#id6)                                                   | stable   |
-| **IDS/IPS**               | oxlorg.opnsense.ids_policy                                         | [Docs](https://ansible-opnsense.oxl.app/modules/ids.html#id7)                                                   | stable   |
-| **IDS/IPS**               | oxlorg.opnsense.ids_policy_rule                                    | [Docs](https://ansible-opnsense.oxl.app/modules/ids.html#id8)                                                   | stable   |
-| **OpenVPN**               | oxlorg.opnsense.openvpn_client                                     | [Docs](https://ansible-opnsense.oxl.app/modules/openvpn.html)                                                   | stable   |
-| **OpenVPN**               | oxlorg.opnsense.openvpn_server                                     | [Docs](https://ansible-opnsense.oxl.app/modules/openvpn.html)                                                   | stable   |
-| **OpenVPN**               | oxlorg.opnsense.openvpn_static_key                                 | [Docs](https://ansible-opnsense.oxl.app/modules/openvpn.html)                                                   | stable   |
-| **OpenVPN**               | oxlorg.opnsense.openvpn_status                                     | [Docs](https://ansible-opnsense.oxl.app/modules/openvpn.html)                                                   | stable   |
-| **OpenVPN**               | oxlorg.opnsense.openvpn_client_override                            | [Docs](https://ansible-opnsense.oxl.app/modules/openvpn.html)                                                   | stable   |
-| **Nginx**                 | oxlorg.opnsense.nginx_general                                      | [Docs](https://ansible-opnsense.oxl.app/modules/nginx.html#oxlorg-opnsense-nginx-general)                   | stable |
-| **Nginx**                 | oxlorg.opnsense.nginx_upstream_server                              | [Docs](https://ansible-opnsense.oxl.app/modules/nginx.html#oxlorg-opnsense-nginx-upstream-server)           | stable |
-| **DHCP Relay**            | oxlorg.opnsense.dhcrelay_relay                                     | [Docs](https://ansible-opnsense.oxl.app/modules/dhcrelay_relay.html)                                            | stable |
-| **DHCP Relay**            | oxlorg.opnsense.dhcrelay_destination                               | [Docs](https://ansible-opnsense.oxl.app/modules/dhcrelay_destination.html)                                      | stable |
-| **DHCP**                  | oxlorg.opnsense.dhcp_general                                       | [Docs](https://ansible-opnsense.oxl.app/modules/dhcp.html)                                                      | stable |
-| **DHCP Subnet**           | oxlorg.opnsense.dhcp_subnet                                        | [Docs](https://ansible-opnsense.oxl.app/modules/dhcp.html)                                                      | stable |
-| **DHCP Reservation**      | oxlorg.opnsense.dhcp_reservation                                   | [Docs](https://ansible-opnsense.oxl.app/modules/dhcp.html)                                                      | stable |
-| **DHCP Controlagent**     | oxlorg.opnsense.dhcp_controlagent                                  | [Docs](https://ansible-opnsense.oxl.app/modules/dhcp.html)                                                      | stable |
-| **ACME (Certificates)**   | oxlorg.opnsense.acme_account                                       | [Docs](https://ansible-opnsense.oxl.app/modules/acmeclient.html)                                                | stable |
-| **ACME (Certificates)**   | oxlorg.opnsense.acme_action                                        | [Docs](https://ansible-opnsense.oxl.app/modules/acmeclient.html)                                                | stable |
-| **ACME (Certificates)**   | oxlorg.opnsense.acme_general                                       | [Docs](https://ansible-opnsense.oxl.app/modules/acmeclient.html)                                                | stable |
-| **ACME (Certificates)**   | oxlorg.opnsense.acme_validation                                    | [Docs](https://ansible-opnsense.oxl.app/modules/acmeclient.html)                                                | stable |
-| **ACME (Certificates)**   | oxlorg.opnsense.acme_certificate                                   | [Docs](https://ansible-opnsense.oxl.app/modules/acmeclient.html)                                                | stable |
-| **Postfix**               | oxlorg.opnsense.postfix_general                                    | [Docs](https://ansible-opnsense.oxl.app/modules/postfix.html)                                                   | stable |
-| **Postfix**               | oxlorg.opnsense.postfix_domain                                     | [Docs](https://ansible-opnsense.oxl.app/modules/postfix.html)                                                   | stable |
-| **Postfix**               | oxlorg.opnsense.postfix_recipient                                  | [Docs](https://ansible-opnsense.oxl.app/modules/postfix.html)                                                   | stable |
-| **Postfix**               | oxlorg.opnsense.postfix_recipientbcc                               | [Docs](https://ansible-opnsense.oxl.app/modules/postfix.html)                                                   | stable |
-| **Postfix**               | oxlorg.opnsense.postfix_sender                                     | [Docs](https://ansible-opnsense.oxl.app/modules/postfix.html)                                                   | stable |
-| **Postfix**               | oxlorg.opnsense.postfix_senderbcc                                  | [Docs](https://ansible-opnsense.oxl.app/modules/postfix.html)                                                   | stable |
-| **Postfix**               | oxlorg.opnsense.postfix_sendercanonical                            | [Docs](https://ansible-opnsense.oxl.app/modules/postfix.html)                                                   | stable |
-| **Postfix**               | oxlorg.opnsense.postfix_headercheck                                | [Docs](https://ansible-opnsense.oxl.app/modules/postfix.html)                                                   | stable |
-| **Postfix**               | oxlorg.opnsense.postfix_address                                    | [Docs](https://ansible-opnsense.oxl.app/modules/postfix.html)                                                   | stable |
-| **Snapshot**              | oxlorg.opnsense.snapshot                                           | [Docs](https://ansible-opnsense.oxl.app/modules/snapshot.html)                                                  | stable |
-| **High Availability**     | oxlorg.opnsense.hasync_general                                     | [Docs](https://ansible-opnsense.oxl.app/modules/hasync.html)                                                    | stable |
-| **High Availability**     | oxlorg.opnsense.hasync_service                                     | [Docs](https://ansible-opnsense.oxl.app/modules/hasync.html)                                                    | stable |
-| **User Management**       | oxlorg.opnsense.user                                               | [Docs](https://ansible-opnsense.oxl.app/modules/access.html)                                                    | unstable |
-| **User Management**       | oxlorg.opnsense.group                                              | [Docs](https://ansible-opnsense.oxl.app/modules/access.html)                                                    | unstable |
-| **User Management**       | oxlorg.opnsense.privilege                                          | [Docs](https://ansible-opnsense.oxl.app/modules/access.html)                                                    | unstable |
-| **Neighbor**              | oxlorg.opnsense.neighbor                                           | [Docs](https://ansible-opnsense.oxl.app/modules/neighbor.html)                                                  | unstable |
-| **Dnsmasq**               | oxlorg.opnsense.dnsmasq_general                                    | [Docs](https://ansible-opnsense.oxl.app/modules/dnsmasq.html)                                                   | unstable |
-| **Dnsmasq**               | oxlorg.opnsense.dnsmasq_domain                                     | [Docs](https://ansible-opnsense.oxl.app/modules/dnsmasq.html)                                                    | unstable |
-| **Dnsmasq**               | oxlorg.opnsense.dnsmasq_host                                       | [Docs](https://ansible-opnsense.oxl.app/modules/dnsmasq.html)                                                    | unstable |
-| **Dnsmasq**               | oxlorg.opnsense.dnsmasq_range                                      | [Docs](https://ansible-opnsense.oxl.app/modules/dnsmasq.html)                                                    | unstable |
-| **Dnsmasq**               | oxlorg.opnsense.dnsmasq_option                                     | [Docs](https://ansible-opnsense.oxl.app/modules/dnsmasq.html)                                                    | unstable |
-| **Dnsmasq**               | oxlorg.opnsense.dnsmasq_boot                                       | [Docs](https://ansible-opnsense.oxl.app/modules/dnsmasq.html)                                                    | unstable |
-| **Dnsmasq**               | oxlorg.opnsense.dnsmasq_tag                                        | [Docs](https://ansible-opnsense.oxl.app/modules/dnsmasq.html)                                                    | unstable |
+### 2️⃣ Zentyal (Active Directory + DNS)
 
-### Roadmap
+**IP:** `192.168.1.10`
 
-See: [Feature Requests](https://github.com/O-X-L/ansible-opnsense/issues?q=is%3Aopen+is%3Aissue+label%3Aenhancement)
+**Servicios configurados:**
+- ✅ Active Directory Domain Controller
+- ✅ Servidor DNS autoritativo para `gamecenter.lan`
+- ✅ Gestión de usuarios y grupos
+- ✅ Compartidos de red (shares)
+- ✅ Backup automático
+
+**Configuración:** `group_vars/zentyal/`
+
+**Acceso GUI:** `https://192.168.1.10:8443`
+
+### 3️⃣ Clientes Ubuntu
+
+**Configuración:**
+- ✅ Unión al dominio `gamecenter.lan`
+- ✅ Software base instalado
+- ✅ Firewall (UFW) configurado
+- ✅ Actualizaciones automáticas
+
+**Configuración:** `group_vars/clients/ubuntu.yml`
+
+### 4️⃣ Clientes Windows
+
+**Configuración:**
+- ✅ Unión al dominio `gamecenter.lan`
+- ✅ Software instalado vía Chocolatey
+- ✅ Remote Desktop habilitado
+- ✅ Windows Update configurado
+- ✅ Unidades de red mapeadas
+
+**Configuración:** `group_vars/clients/windows.yml`
+
+### ⭐ 5️⃣ Configuración de Clientes (Dominio + Veyon)
+
+**Playbook:** `playbooks/configure_clients.yml`
+
+Este playbook automatiza:
+- ✅ Unión al dominio Active Directory `gamecenter.lan`
+- ✅ Instalación y configuración de **Veyon** (software de monitoreo)
+- ✅ Configuración DNS para apuntar a Zentyal
+- ✅ Configuración de home directories (Ubuntu)
+- ✅ Configuración de firewall para Veyon
+
+**Requisitos previos:**
+- `gamecenter.key` - Clave pública de Veyon
+- `Veyon-4.9.7-win64.msi` - Instalador de Veyon para Windows
+- WinRM habilitado en clientes Windows
+
+**Inicio rápido:**
+```bash
+# 1. Verificar requisitos
+./check_requirements.sh
+
+# 2. Configurar inventario
+cp inventories/clients_example.yml inventories/clients.yml
+nano inventories/clients.yml
+
+# 3. Ejecutar playbook
+ansible-playbook -i inventories/clients.yml playbooks/configure_clients.yml
+```
+
+**Documentación completa:** [`docs/QUICKSTART_CLIENTS.md`](docs/QUICKSTART_CLIENTS.md) | [`docs/CONFIGURE_CLIENTS.md`](docs/CONFIGURE_CLIENTS.md)
+
+---
+
+## 🔐 Seguridad
+
+### Credenciales sensibles
+
+**⚠️ IMPORTANTE:** Usa **Ansible Vault** para contraseñas:
+
+```bash
+# Crear archivo de vault
+ansible-vault create group_vars/all/vault.yml
+
+# Editar vault
+ansible-vault edit group_vars/all/vault.yml
+
+# Ejecutar playbook con vault
+ansible-playbook -i inventories/production.yml playbooks/site.yml --ask-vault-pass
+```
+
+### Variables a encriptar
+
+- Contraseñas de Active Directory
+- Contraseñas de usuarios
+- Credenciales de API (alternativo al archivo)
+- Claves de correo/relay
+
+---
+
+## 📚 Documentación
+
+| Archivo | Descripción |
+|---------|-------------|
+| [`docs/README.md`](docs/README.md) | 📚 Índice de documentación |
+| [`docs/README_CONFIGURACION.md`](docs/README_CONFIGURACION.md) | 🌟 Guía de inicio rápido |
+| [`docs/SETUP_GUIDE.md`](docs/SETUP_GUIDE.md) | 📖 Guía completa con troubleshooting |
+| [`docs/QUICKSTART_CLIENTS.md`](docs/QUICKSTART_CLIENTS.md) | ⚡ Guía rápida de clientes (5 min) |
+| [`docs/CONFIGURE_CLIENTS.md`](docs/CONFIGURE_CLIENTS.md) | 📖 Documentación completa de clientes |
+| [`docs/COMMANDS.md`](docs/COMMANDS.md) | 📋 Referencia de comandos útiles |
+| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | 📊 Diagramas detallados |
+
+---
+
+## 🛠️ Troubleshooting
+
+Consulta [`docs/SETUP_GUIDE.md`](docs/SETUP_GUIDE.md) para solución de problemas detallada.
+
+---
+
+## 🔄 Actualizaciones
+
+### Actualizar la colección oxlorg.opnsense
+
+```bash
+ansible-galaxy collection install oxlorg.opnsense --force
+```
+
+### Actualizar la configuración
+
+```bash
+# Editar variables
+nano group_vars/opnsense/dns.yml
+
+# Aplicar cambios
+ansible-playbook -i inventories/production.yml playbooks/opnsense/opnsense.yml --tags dns
+```
+
+---
+
+## 📝 Licencia
+
+Este proyecto está bajo la licencia MIT. La colección `oxlorg.opnsense` tiene su propia licencia.
+
+---
+
+## 🙏 Agradecimientos
+
+- [oxlorg/opnsense](https://github.com/O-X-L/ansible-opnsense) - Colección de Ansible para OPNsense
+- [Zentyal](https://zentyal.com/) - Servidor de directorio y DNS
+- [Ansible](https://www.ansible.com/) - Herramienta de automatización
+
+---
+
+**¡Disfruta de tu infraestructura automatizada! 🎉**

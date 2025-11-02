@@ -1,4 +1,0 @@
-# pip requirements to build docs
-sphinx
-sphinx-immaterial
-myst-parser

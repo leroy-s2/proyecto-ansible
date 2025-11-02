@@ -1,0 +1,46 @@
+---
+# Variables globales para todos los hosts OPNsense
+
+# Configuración de módulos por defecto
+module_defaults:
+  group/oxlorg.opnsense.all:
+    firewall: "{{ ansible_host }}"
+    api_credential_file: "{{ api_credential_file | default(omit) }}"
+    api_key: "{{ api_key | default(omit) }}"
+    api_secret: "{{ api_secret | default(omit) }}"
+    ssl_verify: "{{ ssl_verify | default(false) }}"
+    timeout: 60
+
+# Configuración general del sistema
+opnsense_system:
+  hostname: "opnsense"
+  domain: "gamecenter.lan"
+
+# Interfaces físicas disponibles
+# IMPORTANTE: Verifica estos nombres con tu OPNsense (Interfaces > Assignments)
+opnsense_interfaces:
+  lan:
+    device: "vmx1"
+    description: "LAN Interface"
+    ipv4_address: "192.168.1.1"
+    ipv4_subnet: 24
+    ipv6_address: "fd00:10::1"
+    ipv6_subnet: 64
+    
+  wan_internet:
+    device: "vmx2"
+    description: "WAN Internet"
+    ipv4_type: "dhcp"  # Cliente DHCP
+    ipv6_type: "dhcp6"  # Cliente DHCPv6
+    
+  wan_lab:
+    device: "vmx0"
+    description: "WAN Lab"
+    # Puedes configurar como DHCP o IP estática según necesites
+    ipv4_type: "dhcp"  # Cambia a "static" si necesitas IP fija
+
+# Router Advertisements para IPv6 en LAN
+opnsense_router_advertisements:
+  lan:
+    mode: "assisted"  # Assisted Mode (SLAAC + DHCPv6)
+    enabled: true

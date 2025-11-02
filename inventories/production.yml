@@ -1,0 +1,91 @@
+---
+# Inventario unificado para toda la infraestructura
+# gamecenter.lan
+
+all:
+  children:
+    # =========================================================================
+    # OPNsense - Router/Firewall
+    # =========================================================================
+    opnsense_routers:
+      hosts:
+        opnsense:
+          ansible_host: 192.168.1.1
+          api_credential_file: "{{ lookup('env', 'HOME') }}/.opnsense/api_credentials.txt"
+          ssl_verify: false
+      vars:
+        # Variables específicas para OPNsense
+        ansible_connection: local  # Usamos API, no SSH
+        
+    # =========================================================================
+    # Zentyal - Servidor de Directorio Activo y DNS
+    # =========================================================================
+    zentyal_servers:
+      hosts:
+        zentyal:
+          ansible_host: 192.168.1.10
+          ansible_user: administrator  # Usuario con privilegios sudo
+      vars:
+        # Variables específicas para Zentyal
+        ansible_become: yes
+        ansible_become_method: sudo
+        ansible_python_interpreter: /usr/bin/python3
+        
+        # Configuración de Zentyal
+        zentyal_domain: gamecenter.lan
+        zentyal_ip: 192.168.1.10
+        zentyal_modules:
+          - dns
+          - dhcp
+          - samba
+          - users
+          - mail  # Opcional
+          
+    # =========================================================================
+    # Clientes Ubuntu
+    # =========================================================================
+    ubuntu_clients:
+      hosts:
+        # Añade aquí tus clientes Ubuntu
+        # ubuntu-client-01:
+        #   ansible_host: 192.168.1.100
+        #   ansible_user: usuario
+      vars:
+        ansible_become: yes
+        ansible_become_method: sudo
+        ansible_python_interpreter: /usr/bin/python3
+        
+    # =========================================================================
+    # Clientes Windows
+    # =========================================================================
+    windows_clients:
+      hosts:
+        # Añade aquí tus clientes Windows
+        # windows-client-01:
+        #   ansible_host: 192.168.1.101
+        #   ansible_user: administrador
+      vars:
+        ansible_connection: winrm
+        ansible_winrm_server_cert_validation: ignore
+        ansible_winrm_transport: ntlm
+        # ansible_password: "{{ vault_windows_password }}"  # Usar Ansible Vault
+
+# =========================================================================
+# Variables globales para toda la infraestructura
+# =========================================================================
+vars:
+  # Red principal
+  lan_network: 192.168.1.0/24
+  lan_gateway: 192.168.1.1
+  lan_dns: 192.168.1.10  # Zentyal
+  
+  # IPv6
+  ipv6_network: fd00:10::/64
+  ipv6_gateway: fd00:10::1
+  ipv6_dns: fd00:10::1  # OPNsense con Unbound
+  
+  # Dominio
+  domain_name: gamecenter.lan
+  
+  # Timezone
+  timezone: Europe/Madrid  # Ajusta según tu zona horaria

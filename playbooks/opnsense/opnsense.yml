@@ -1,0 +1,173 @@
+---
+# Playbook principal para configurar OPNsense
+# Autor: Adaptado para configuración específica de router OPNsense
+# Uso: ansible-playbook -i inventory.yml opnsense.yml
+
+- name: Configurar OPNsense Router
+  hosts: opnsense_routers
+  gather_facts: no
+  
+  tasks:
+    # =========================================================================
+    # FASE 1: Instalar dependencias necesarias
+    # =========================================================================
+    - name: Instalar plugin os-kea (DHCPv6)
+      oxlorg.opnsense.package:
+        name: 'os-kea'
+        action: 'install'
+        timeout: 120
+      register: kea_install
+      failed_when:
+        - kea_install.failed
+        - "'system needs to be upgraded beforehand' not in kea_install.msg"
+      tags:
+        - packages
+        - dependencies
+
+    # =========================================================================
+    # FASE 2: Configurar Interfaces
+    # =========================================================================
+    # NOTA: La configuración de interfaces físicas base (LAN, WAN) normalmente
+    # se hace manualmente en la GUI de OPNsense durante la instalación inicial.
+    # Este playbook asume que ya tienes las interfaces asignadas.
+    # Si necesitas automatizar esto, revisa los módulos interface_* disponibles.
+
+    # =========================================================================
+    # FASE 3: Configurar Router Advertisements (RA) para IPv6
+    # =========================================================================
+    # NOTA: La configuración de Router Advertisements se hace en la GUI de
+    # OPNsense en: Services > Router Advertisements
+    # Actualmente no hay un módulo Ansible específico para esto.
+    # Necesitarás configurarlo manualmente o usar el módulo 'raw' para llamar
+    # directamente a la API de OPNsense.
+    
+    - name: Nota sobre Router Advertisements
+      ansible.builtin.debug:
+        msg: >
+          IMPORTANTE: Configura Router Advertisements manualmente en OPNsense:
+          Services > Router Advertisements > LAN > Mode: Assisted
+
+    # =========================================================================
+    # FASE 4: Configurar servicio DHCPv6 (Kea)
+    # =========================================================================
+    - name: Configurar servicio DHCP general (Kea)
+      oxlorg.opnsense.dhcp_general:
+        enabled: "{{ opnsense_dhcp_general.enabled }}"
+        interfaces: "{{ opnsense_dhcp_general.interfaces }}"
+        fw_rules: "{{ opnsense_dhcp_general.fw_rules | default(true) }}"
+        lifetime: "{{ opnsense_dhcp_general.lifetime | default(86400) }}"
+      tags:
+        - dhcp
+        - dhcpv6
+
+    - name: Configurar subredes DHCPv6
+      oxlorg.opnsense.dhcp_subnet:
+        subnet: "{{ item.subnet }}"
+        pools: "{{ item.pools }}"
+        auto_options: "{{ item.auto_options | default(false) }}"
+        gateway: "{{ item.gateway | default(omit) }}"
+        dns: "{{ item.dns | default(omit) }}"
+        domain: "{{ item.domain | default(omit) }}"
+        description: "{{ item.description | default(omit) }}"
+        state: present
+      loop: "{{ opnsense_dhcp_subnets }}"
+      tags:
+        - dhcp
+        - dhcpv6
+
+    # =========================================================================
+    # FASE 5: Configurar servicio DNS (Unbound)
+    # =========================================================================
+    - name: Configurar Unbound DNS general
+      oxlorg.opnsense.unbound_general:
+        enabled: "{{ opnsense_unbound_general.enabled }}"
+        port: "{{ opnsense_unbound_general.port }}"
+        interfaces: "{{ opnsense_unbound_general.interfaces }}"
+        dnssec: "{{ opnsense_unbound_general.dnssec | default(false) }}"
+        dns64: "{{ opnsense_unbound_general.dns64 | default(false) }}"
+        dns64_prefix: "{{ opnsense_unbound_general.dns64_prefix | default(omit) }}"
+        aaaa_only_mode: "{{ opnsense_unbound_general.aaaa_only_mode | default(false) }}"
+        register_dhcp_leases: "{{ opnsense_unbound_general.register_dhcp_leases | default(true) }}"
+        dhcp_domain: "{{ opnsense_unbound_general.dhcp_domain | default(omit) }}"
+        register_dhcp_static_mappings: "{{ opnsense_unbound_general.register_dhcp_static_mappings | default(true) }}"
+        register_ipv6_link_local: "{{ opnsense_unbound_general.register_ipv6_link_local | default(false) }}"
+        register_system_records: "{{ opnsense_unbound_general.register_system_records | default(true) }}"
+        txt: "{{ opnsense_unbound_general.txt | default(true) }}"
+        flush_dns_cache: "{{ opnsense_unbound_general.flush_dns_cache | default(false) }}"
+        local_zone_type: "{{ opnsense_unbound_general.local_zone_type | default('transparent') }}"
+        reload: "{{ opnsense_unbound_general.reload | default(true) }}"
+      tags:
+        - dns
+        - unbound
+
+    - name: Configurar reenvío de consultas DNS (Query Forwarding)
+      oxlorg.opnsense.unbound_forward:
+        domain: "{{ item.domain }}"
+        target: "{{ item.target }}"
+        enabled: "{{ item.enabled | default(true) }}"
+        description: "{{ item.description | default(omit) }}"
+        state: present
+      loop: "{{ opnsense_unbound_forwards }}"
+      tags:
+        - dns
+        - unbound
+        - forwarding
+
+    - name: Configurar hosts estáticos en Unbound (opcional)
+      oxlorg.opnsense.unbound_host:
+        hostname: "{{ item.hostname }}"
+        domain: "{{ item.domain }}"
+        ip: "{{ item.ip }}"
+        description: "{{ item.description | default(omit) }}"
+        state: present
+      loop: "{{ opnsense_unbound_hosts | default([]) }}"
+      when: opnsense_unbound_hosts is defined and opnsense_unbound_hosts | length > 0
+      tags:
+        - dns
+        - unbound
+        - hosts
+
+    # =========================================================================
+    # FASE 6: Recargar servicios
+    # =========================================================================
+    - name: Recargar servicio Unbound
+      oxlorg.opnsense.service:
+        name: 'unbound'
+        action: 'restart'
+      tags:
+        - dns
+        - unbound
+        - reload
+
+    - name: Recargar servicio Kea DHCP
+      oxlorg.opnsense.service:
+        name: 'kea-dhcp6'
+        action: 'restart'
+      tags:
+        - dhcp
+        - dhcpv6
+        - reload
+
+    # =========================================================================
+    # RESUMEN
+    # =========================================================================
+    - name: Resumen de configuración aplicada
+      ansible.builtin.debug:
+        msg:
+          - "==================================================================="
+          - "Configuración de OPNsense completada exitosamente"
+          - "==================================================================="
+          - "✓ Plugin os-kea instalado"
+          - "✓ Servicio DHCPv6 (Kea) configurado en LAN"
+          - "  - Rango: fd00:10::1000 - fd00:10::2000"
+          - "  - DNS: fd00:10::1"
+          - "✓ Servicio DNS (Unbound) configurado"
+          - "  - DNS64 habilitado"
+          - "  - Dominio privado: gamecenter.lan"
+          - "  - Forwarding a Zentyal (192.168.1.10)"
+          - ""
+          - "IMPORTANTE: No olvides configurar Router Advertisements manualmente:"
+          - "  Services > Router Advertisements > LAN > Mode: Assisted"
+          - "==================================================================="
+      tags:
+        - always

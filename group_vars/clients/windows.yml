@@ -1,0 +1,189 @@
+---
+# Variables para clientes Windows
+# Configuración base para estaciones de trabajo Windows
+
+# Configuración de red
+windows_network:
+  dns_servers:
+    - 192.168.1.10  # Zentyal
+    - 192.168.1.1   # OPNsense (backup)
+  dns_suffix: "gamecenter.lan"
+  ipv6_enabled: true
+
+# Unirse al dominio Active Directory (Zentyal)
+windows_ad_join:
+  enabled: true
+  domain: "gamecenter.lan"
+  domain_admin: "administrator"
+  # domain_password: "{{ vault_ad_admin_password }}"  # Usar Ansible Vault
+  ou_path: "OU=Computers,DC=gamecenter,DC=lan"  # Opcional
+
+# Configuración de Windows Update
+windows_updates:
+  category_names:
+    - SecurityUpdates
+    - CriticalUpdates
+    - UpdateRollups
+  reboot: no
+  reboot_timeout: 3600
+
+# Características de Windows a habilitar/deshabilitar
+windows_features:
+  enable:
+    - NetFx3  # .NET Framework 3.5
+    - TelnetClient
+    # - Hyper-V  # Si necesitas virtualización
+  disable:
+    - SMB1Protocol  # Desactivar SMBv1 por seguridad
+
+# Software a instalar (usando Chocolatey)
+windows_chocolatey_packages:
+  - googlechrome
+  - firefox
+  - 7zip
+  - vlc
+  - notepadplusplus
+  - git
+  - vscode
+  - putty
+  - winscp
+  # Añade más según necesites
+
+# Configuración de Remote Desktop (RDP)
+windows_rdp:
+  enabled: true
+  allow_connections: true
+  network_level_authentication: true
+  firewall_rule: true
+
+# Configuración de Windows Firewall
+windows_firewall:
+  enabled: true
+  profiles:
+    - domain
+    - private
+    - public
+  allow_rules:
+    - name: "Allow RDP"
+      port: 3389
+      protocol: tcp
+      enabled: true
+    - name: "Allow WinRM"
+      port: 5985
+      protocol: tcp
+      enabled: true
+
+# Configuración de WinRM (para Ansible)
+windows_winrm:
+  enabled: true
+  listeners:
+    - protocol: http
+      port: 5985
+    - protocol: https
+      port: 5986
+  auth_basic: true
+  auth_ntlm: true
+  auth_kerberos: true
+
+# Usuarios locales a crear
+windows_local_users:
+  - name: "localadmin"
+    # password: "{{ vault_windows_localadmin_password }}"
+    groups:
+      - Administrators
+    password_never_expires: false
+  # Añade más usuarios según necesites
+
+# Configuración regional
+windows_regional:
+  timezone: "Romance Standard Time"  # España
+  locale: "es-ES"
+  keyboard: "0000040a:0000040a"  # Español (España)
+
+# Configuración de rendimiento
+windows_performance:
+  disable_hibernate: true
+  disable_fast_startup: false
+  power_plan: "High performance"
+  visual_effects: "best_performance"  # o "best_appearance"
+
+# Configuración de seguridad
+windows_security:
+  # Windows Defender
+  defender_enabled: true
+  realtime_protection: true
+  cloud_protection: true
+  
+  # Políticas de contraseñas (si no está en AD)
+  password_policy:
+    min_length: 8
+    complexity: true
+    max_age: 90
+    
+  # Auditoría
+  audit_policy:
+    logon_events: true
+    account_management: true
+    process_tracking: false
+
+# Carpetas compartidas locales
+windows_shares:
+  - name: "Public"
+    path: "C:\\Public"
+    description: "Carpeta pública"
+    permissions:
+      - identity: "Everyone"
+        rights: "Read"
+  # Añade más shares según necesites
+
+# Impresoras de red
+windows_printers:
+  # - name: "Impresora_Oficina"
+  #   driver: "HP Universal Printing PCL 6"
+  #   port: "192.168.1.50"
+  # Añade impresoras según necesites
+
+# Scripts de GPO/startup
+windows_scripts:
+  startup_scripts: []
+  logon_scripts: []
+  # Añade scripts personalizados aquí
+
+# Mapeo de unidades de red
+windows_network_drives:
+  - letter: "P"
+    path: "\\\\zentyal\\Public"
+    description: "Carpeta pública"
+  - letter: "H"
+    path: "\\\\zentyal\\homes"
+    description: "Carpeta personal"
+  # Añade más unidades según necesites
+
+# Configuración de telemetría
+windows_telemetry:
+  level: "Security"  # Security, Basic, Enhanced, Full
+  disable_cortana: true
+  disable_windows_spotlight: true
+
+# Backup
+windows_backup:
+  enabled: false
+  destination: "\\\\192.168.1.20\\backups"
+  schedule: "Daily"
+  time: "02:00"
+  paths:
+    - "C:\\Users"
+    - "C:\\Important"
+
+# Monitoreo
+windows_monitoring:
+  install_agent: false
+  # zabbix_server: "192.168.1.20"
+  # grafana_agent: false
+
+# Personalización del escritorio
+windows_desktop:
+  wallpaper: "C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg"
+  screen_timeout: 15  # minutos
+  sleep_timeout: 30   # minutos
+  disable_lock_screen: false

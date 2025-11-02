@@ -1,3 +1,0 @@
-jmespath
-httpx
-ansible-core

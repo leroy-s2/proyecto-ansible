@@ -1,0 +1,245 @@
+---
+# Playbook para configurar clientes Windows
+# Une al dominio y configura software base
+# Uso: ansible-playbook -i inventories/production.yml playbooks/clients/windows_setup.yml
+
+- name: Configurar clientes Windows
+  hosts: windows_clients
+  gather_facts: yes
+  
+  tasks:
+    # =========================================================================
+    # FASE 1: Configurar WinRM (si no está configurado)
+    # =========================================================================
+    - name: Verificar WinRM
+      win_ping:
+      tags:
+        - preparation
+
+    # =========================================================================
+    # FASE 2: Configurar red
+    # =========================================================================
+    - name: Configurar servidores DNS
+      win_dns_client:
+        adapter_names: '*'
+        dns_servers: "{{ windows_network.dns_servers }}"
+      tags:
+        - network
+
+    - name: Configurar sufijo DNS
+      win_shell: |
+        Set-DnsClientGlobalSetting -SuffixSearchList "{{ windows_network.dns_suffix }}"
+      tags:
+        - network
+
+    # =========================================================================
+    # FASE 3: Unirse al dominio Active Directory
+    # =========================================================================
+    - name: Unirse al dominio
+      win_domain_membership:
+        dns_domain_name: "{{ windows_ad_join.domain }}"
+        domain_admin_user: "{{ windows_ad_join.domain_admin }}@{{ windows_ad_join.domain }}"
+        domain_admin_password: "{{ windows_ad_join.domain_password }}"
+        domain_ou_path: "{{ windows_ad_join.ou_path | default(omit) }}"
+        state: domain
+      register: domain_join
+      when: windows_ad_join.enabled
+      tags:
+        - ad
+        - domain
+
+    - name: Reiniciar después de unirse al dominio
+      win_reboot:
+        reboot_timeout: 600
+      when: domain_join.changed
+      tags:
+        - ad
+
+    # =========================================================================
+    # FASE 4: Instalar Chocolatey
+    # =========================================================================
+    - name: Instalar Chocolatey
+      win_shell: |
+        Set-ExecutionPolicy Bypass -Scope Process -Force
+        [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072
+        iex ((New-Object System.Net.WebClient).DownloadString('https://chocolatey.org/install.ps1'))
+      args:
+        creates: C:\ProgramData\chocolatey\bin\choco.exe
+      tags:
+        - chocolatey
+
+    # =========================================================================
+    # FASE 5: Instalar software con Chocolatey
+    # =========================================================================
+    - name: Instalar paquetes con Chocolatey
+      win_chocolatey:
+        name: "{{ item }}"
+        state: present
+      loop: "{{ windows_chocolatey_packages }}"
+      tags:
+        - software
+        - chocolatey
+
+    # =========================================================================
+    # FASE 6: Configurar características de Windows
+    # =========================================================================
+    - name: Habilitar características de Windows
+      win_optional_feature:
+        name: "{{ item }}"
+        state: present
+      loop: "{{ windows_features.enable }}"
+      tags:
+        - features
+
+    - name: Deshabilitar características de Windows
+      win_optional_feature:
+        name: "{{ item }}"
+        state: absent
+      loop: "{{ windows_features.disable }}"
+      tags:
+        - features
+
+    # =========================================================================
+    # FASE 7: Configurar Remote Desktop
+    # =========================================================================
+    - name: Habilitar Remote Desktop
+      win_regedit:
+        path: HKLM:\System\CurrentControlSet\Control\Terminal Server
+        name: fDenyTSConnections
+        data: 0
+        type: dword
+      when: windows_rdp.enabled
+      tags:
+        - rdp
+
+    - name: Permitir RDP en el firewall
+      win_firewall_rule:
+        name: "Remote Desktop"
+        localport: 3389
+        action: allow
+        direction: in
+        protocol: tcp
+        state: present
+        enabled: yes
+      when: windows_rdp.firewall_rule
+      tags:
+        - rdp
+        - firewall
+
+    # =========================================================================
+    # FASE 8: Configurar firewall
+    # =========================================================================
+    - name: Configurar reglas de firewall personalizadas
+      win_firewall_rule:
+        name: "{{ item.name }}"
+        localport: "{{ item.port }}"
+        action: allow
+        direction: in
+        protocol: "{{ item.protocol }}"
+        state: present
+        enabled: "{{ item.enabled }}"
+      loop: "{{ windows_firewall.allow_rules }}"
+      when: windows_firewall.enabled
+      tags:
+        - firewall
+
+    # =========================================================================
+    # FASE 9: Crear usuarios locales
+    # =========================================================================
+    - name: Crear usuarios locales
+      win_user:
+        name: "{{ item.name }}"
+        password: "{{ item.password }}"
+        groups: "{{ item.groups }}"
+        password_never_expires: "{{ item.password_never_expires | default(false) }}"
+        state: present
+      loop: "{{ windows_local_users }}"
+      no_log: true
+      tags:
+        - users
+
+    # =========================================================================
+    # FASE 10: Configurar timezone
+    # =========================================================================
+    - name: Configurar timezone
+      win_timezone:
+        timezone: "{{ windows_regional.timezone }}"
+      tags:
+        - system
+
+    # =========================================================================
+    # FASE 11: Configurar Windows Update
+    # =========================================================================
+    - name: Instalar actualizaciones de Windows
+      win_updates:
+        category_names: "{{ windows_updates.category_names }}"
+        reboot: "{{ windows_updates.reboot }}"
+        reboot_timeout: "{{ windows_updates.reboot_timeout }}"
+      tags:
+        - updates
+
+    # =========================================================================
+    # FASE 12: Configurar plan de energía
+    # =========================================================================
+    - name: Configurar plan de energía
+      win_power_plan:
+        name: "{{ windows_performance.power_plan }}"
+      tags:
+        - performance
+
+    # =========================================================================
+    # FASE 13: Configurar unidades de red
+    # =========================================================================
+    - name: Mapear unidades de red
+      win_mapped_drive:
+        letter: "{{ item.letter }}"
+        path: "{{ item.path }}"
+        state: present
+      loop: "{{ windows_network_drives }}"
+      tags:
+        - network
+        - shares
+
+    # =========================================================================
+    # FASE 14: Configurar Windows Defender
+    # =========================================================================
+    - name: Configurar Windows Defender
+      win_shell: |
+        Set-MpPreference -DisableRealtimeMonitoring ${{ 'false' if windows_security.realtime_protection else 'true' }}
+        Set-MpPreference -MAPSReporting {{ '2' if windows_security.cloud_protection else '0' }}
+      when: windows_security.defender_enabled
+      tags:
+        - security
+
+    # =========================================================================
+    # FASE 15: Deshabilitar servicios innecesarios (rendimiento)
+    # =========================================================================
+    - name: Deshabilitar hibernación
+      win_shell: powercfg /h off
+      when: windows_performance.disable_hibernate
+      tags:
+        - performance
+
+    # =========================================================================
+    # RESUMEN
+    # =========================================================================
+    - name: Resumen de configuración
+      debug:
+        msg:
+          - "==================================================================="
+          - "Configuración de Windows completada"
+          - "==================================================================="
+          - "Hostname: {{ ansible_hostname }}"
+          - "IP: {{ ansible_ip_addresses[0] }}"
+          - "Dominio: {{ windows_ad_join.domain if windows_ad_join.enabled else 'No unido' }}"
+          - ""
+          - "Software instalado:"
+          - "{{ windows_chocolatey_packages | join(', ') }}"
+          - ""
+          - "Próximos pasos:"
+          - "- Reinicia el equipo para aplicar todos los cambios"
+          - "- Verifica que puedas hacer login con usuarios del dominio"
+          - "- Configura impresoras y aplicaciones específicas"
+          - "==================================================================="
+      tags:
+        - always

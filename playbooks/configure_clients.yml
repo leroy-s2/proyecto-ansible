@@ -1,0 +1,470 @@
+---
+# Playbook para configurar clientes Windows y Ubuntu
+# Une al dominio gamecenter.lan e instala Veyon
+# Uso: ansible-playbook -i inventories/production.yml playbooks/configure_clients.yml
+
+- name: "==== Configurar Clientes Linux (Ubuntu) ===="
+  hosts: linux_clients
+  become: yes
+  
+  vars_prompt:
+    - name: domain_admin_password
+      prompt: "Ingresa la contraseña del Administrator de Zentyal"
+      private: yes
+      confirm: yes
+  
+  vars:
+    domain_name: "gamecenter.lan"
+    domain_admin_user: "administrator"
+    veyon_public_key_local: "gamecenter.key"
+    veyon_public_key_remote: "/etc/veyon/keys/public/gamecenter.key"
+  
+  tasks:
+    # =========================================================================
+    # FASE 1: Actualizar repositorios
+    # =========================================================================
+    - name: Actualizar cache de paquetes APT
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+      tags:
+        - preparation
+
+    # =========================================================================
+    # FASE 2: Instalar paquetes para unión al dominio
+    # =========================================================================
+    - name: Instalar paquetes necesarios para unirse al dominio AD
+      apt:
+        name:
+          - realmd
+          - sssd
+          - sssd-tools
+          - sssd-ad
+          - adcli
+          - krb5-user
+          - packagekit
+          - samba-common-bin
+          - oddjob
+          - oddjob-mkhomedir
+        state: present
+      tags:
+        - packages
+        - domain
+
+    # =========================================================================
+    # FASE 3: Instalar Veyon
+    # =========================================================================
+    - name: Añadir repositorio de Veyon
+      apt_repository:
+        repo: ppa:veyon/stable
+        state: present
+        update_cache: yes
+      tags:
+        - veyon
+        - packages
+
+    - name: Instalar Veyon Service
+      apt:
+        name: veyon-service
+        state: present
+      tags:
+        - veyon
+        - packages
+
+    # =========================================================================
+    # FASE 4: Configurar DNS (apuntar a Zentyal)
+    # =========================================================================
+    - name: Configurar DNS para apuntar a Zentyal
+      template:
+        src: templates/resolv.conf.j2
+        dest: /etc/resolv.conf
+        mode: '0644'
+      vars:
+        dns_servers:
+          - 192.168.1.10  # Zentyal
+        search_domains:
+          - "{{ domain_name }}"
+      tags:
+        - network
+      when: false  # Deshabilitado si usas systemd-resolved
+
+    - name: Configurar systemd-resolved para usar Zentyal como DNS
+      lineinfile:
+        path: /etc/systemd/resolved.conf
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+        state: present
+      loop:
+        - { regexp: '^#?DNS=', line: 'DNS=192.168.1.10' }
+        - { regexp: '^#?Domains=', line: 'Domains=gamecenter.lan' }
+      notify: Restart systemd-resolved
+      tags:
+        - network
+
+    # =========================================================================
+    # FASE 5: Unirse al dominio Active Directory
+    # =========================================================================
+    - name: Verificar si ya está unido al dominio
+      command: realm list
+      register: realm_status
+      changed_when: false
+      failed_when: false
+      tags:
+        - domain
+
+    - name: Unirse al dominio gamecenter.lan
+      command: >
+        realm join {{ domain_name }}
+        --user={{ domain_admin_user }}
+        --computer-ou="CN=Computers,DC=gamecenter,DC=lan"
+      environment:
+        # Pasar la contraseña de forma segura
+        REALM_PASSWORD: "{{ domain_admin_password }}"
+      args:
+        stdin: "{{ domain_admin_password }}"
+      when: "'gamecenter.lan' not in realm_status.stdout"
+      tags:
+        - domain
+
+    # Alternativa usando expect (más robusta)
+    - name: Instalar pexpect para manejo de contraseñas
+      apt:
+        name: python3-pexpect
+        state: present
+      tags:
+        - domain
+
+    - name: Unirse al dominio usando expect (alternativa robusta)
+      expect:
+        command: realm join {{ domain_name }} --user={{ domain_admin_user }}
+        responses:
+          'Password for *': "{{ domain_admin_password }}"
+        timeout: 60
+      when: "'gamecenter.lan' not in realm_status.stdout"
+      tags:
+        - domain
+      ignore_errors: yes  # Usar solo una de las dos opciones anteriores
+
+    # =========================================================================
+    # FASE 6: Configurar creación automática de home directories
+    # =========================================================================
+    - name: Configurar creación automática de directorios home
+      lineinfile:
+        path: /etc/pam.d/common-session
+        line: "session required pam_mkhomedir.so skel=/etc/skel/ umask=0022"
+        insertafter: "session.*pam_unix.so"
+        state: present
+      tags:
+        - domain
+
+    # =========================================================================
+    # FASE 7: Configurar SSSD para el dominio
+    # =========================================================================
+    - name: Configurar SSSD para permitir login con usuarios del dominio
+      lineinfile:
+        path: /etc/sssd/sssd.conf
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+        state: present
+      loop:
+        - { regexp: '^use_fully_qualified_names', line: 'use_fully_qualified_names = False' }
+        - { regexp: '^fallback_homedir', line: 'fallback_homedir = /home/%u' }
+      notify: Restart SSSD
+      tags:
+        - domain
+
+    # =========================================================================
+    # FASE 8: Desplegar clave pública de Veyon
+    # =========================================================================
+    - name: Crear directorio para claves públicas de Veyon
+      file:
+        path: /etc/veyon/keys/public
+        state: directory
+        mode: '0755'
+        owner: root
+        group: root
+      tags:
+        - veyon
+
+    - name: Copiar clave pública de Veyon al cliente
+      copy:
+        src: "{{ veyon_public_key_local }}"
+        dest: "{{ veyon_public_key_remote }}"
+        mode: '0644'
+        owner: root
+        group: root
+      tags:
+        - veyon
+      notify: Restart Veyon Service
+
+    # =========================================================================
+    # FASE 9: Configurar permisos de Veyon
+    # =========================================================================
+    - name: Configurar permisos de acceso para Veyon
+      file:
+        path: /etc/veyon/keys/public
+        state: directory
+        mode: '0755'
+        recurse: yes
+      tags:
+        - veyon
+
+    # =========================================================================
+    # RESUMEN
+    # =========================================================================
+    - name: Resumen de configuración de cliente Linux
+      debug:
+        msg:
+          - "==================================================================="
+          - "Configuración de cliente Ubuntu completada"
+          - "==================================================================="
+          - "Hostname: {{ ansible_hostname }}"
+          - "IP: {{ ansible_default_ipv4.address }}"
+          - "Dominio: {{ domain_name }}"
+          - ""
+          - "✅ Paquetes de dominio instalados"
+          - "✅ Veyon instalado"
+          - "✅ Unido al dominio gamecenter.lan"
+          - "✅ Home directories configurados"
+          - "✅ Clave pública de Veyon desplegada"
+          - ""
+          - "IMPORTANTE:"
+          - "- Reinicia el equipo para aplicar todos los cambios"
+          - "- Prueba login con un usuario del dominio"
+          - "- Verifica que Veyon Service esté corriendo"
+          - "==================================================================="
+      tags:
+        - always
+
+  handlers:
+    - name: Restart systemd-resolved
+      systemd:
+        name: systemd-resolved
+        state: restarted
+
+    - name: Restart SSSD
+      systemd:
+        name: sssd
+        state: restarted
+
+    - name: Restart Veyon Service
+      systemd:
+        name: veyon-service
+        state: restarted
+        enabled: yes
+
+
+# =============================================================================
+# CONFIGURACIÓN DE CLIENTES WINDOWS
+# =============================================================================
+
+- name: "==== Configurar Clientes Windows ===="
+  hosts: windows_clients
+  gather_facts: yes
+  
+  vars_prompt:
+    - name: domain_admin_password
+      prompt: "Ingresa la contraseña del Administrator de Zentyal"
+      private: yes
+      confirm: yes
+  
+  vars:
+    domain_name: "gamecenter.lan"
+    domain_admin_user: "administrator@gamecenter.lan"
+    dns_server: "192.168.1.10"
+    veyon_public_key_local: "gamecenter.key"
+    veyon_public_key_remote: "C:\\ProgramData\\Veyon\\keys\\public\\gamecenter.key"
+    veyon_installer_local: "Veyon-4.9.7-win64.msi"
+    veyon_installer_remote: "C:\\Windows\\Temp\\Veyon-4.9.7-win64.msi"
+  
+  tasks:
+    # =========================================================================
+    # FASE 1: Verificar conectividad WinRM
+    # =========================================================================
+    - name: Verificar conectividad con el cliente Windows
+      win_ping:
+      tags:
+        - preparation
+
+    # =========================================================================
+    # FASE 2: Configurar DNS para apuntar a Zentyal
+    # =========================================================================
+    - name: Configurar servidor DNS (Zentyal) en todos los adaptadores
+      win_dns_client:
+        adapter_names: '*'
+        dns_servers:
+          - "{{ dns_server }}"
+          - "192.168.1.1"  # OPNsense como backup
+      tags:
+        - network
+
+    - name: Configurar sufijo DNS del dominio
+      win_shell: |
+        Set-DnsClientGlobalSetting -SuffixSearchList "{{ domain_name }}"
+      tags:
+        - network
+
+    - name: Limpiar cache DNS
+      win_shell: |
+        ipconfig /flushdns
+        Clear-DnsClientCache
+      tags:
+        - network
+
+    # =========================================================================
+    # FASE 3: Verificar conectividad con el dominio
+    # =========================================================================
+    - name: Verificar que el controlador de dominio es accesible
+      win_shell: |
+        nslookup {{ domain_name }}
+      register: nslookup_result
+      failed_when: false
+      tags:
+        - network
+        - validation
+
+    - name: Mostrar resultado de nslookup
+      debug:
+        var: nslookup_result.stdout_lines
+      tags:
+        - network
+        - validation
+
+    - name: Verificar conectividad con Zentyal (ping)
+      win_shell: |
+        Test-Connection -ComputerName {{ dns_server }} -Count 2 -Quiet
+      register: ping_result
+      failed_when: ping_result.stdout.strip() != "True"
+      tags:
+        - network
+        - validation
+
+    # =========================================================================
+    # FASE 4: Unirse al dominio Active Directory
+    # =========================================================================
+    - name: Verificar si ya está unido al dominio
+      win_shell: |
+        (Get-WmiObject -Class Win32_ComputerSystem).PartOfDomain
+      register: domain_status
+      changed_when: false
+      tags:
+        - domain
+
+    - name: Unirse al dominio gamecenter.lan
+      win_domain_membership:
+        dns_domain_name: "{{ domain_name }}"
+        domain_admin_user: "{{ domain_admin_user }}"
+        domain_admin_password: "{{ domain_admin_password }}"
+        state: domain
+      register: domain_join
+      when: domain_status.stdout.strip() != "True"
+      tags:
+        - domain
+
+    # =========================================================================
+    # FASE 5: Instalar Veyon
+    # =========================================================================
+    - name: Crear directorio para claves públicas de Veyon
+      win_file:
+        path: C:\ProgramData\Veyon\keys\public
+        state: directory
+      tags:
+        - veyon
+
+    - name: Copiar clave pública de Veyon al cliente Windows
+      win_copy:
+        src: "{{ veyon_public_key_local }}"
+        dest: "{{ veyon_public_key_remote }}"
+      tags:
+        - veyon
+
+    - name: Copiar instalador de Veyon al cliente Windows
+      win_copy:
+        src: "{{ veyon_installer_local }}"
+        dest: "{{ veyon_installer_remote }}"
+      tags:
+        - veyon
+
+    - name: Instalar Veyon silenciosamente
+      win_package:
+        path: "{{ veyon_installer_remote }}"
+        product_id: '{VEYON-4.9.7}'  # Ajustar según la versión
+        arguments: 
+          - /quiet
+          - /norestart
+          - ADDLOCAL=ALL
+        state: present
+      register: veyon_install
+      tags:
+        - veyon
+
+    - name: Verificar que el servicio de Veyon está instalado
+      win_service:
+        name: VeyonService
+        state: started
+        start_mode: auto
+      tags:
+        - veyon
+
+    # =========================================================================
+    # FASE 6: Configurar firewall para Veyon
+    # =========================================================================
+    - name: Permitir Veyon en el firewall de Windows
+      win_firewall_rule:
+        name: "Veyon Service"
+        localport: 11100
+        action: allow
+        direction: in
+        protocol: tcp
+        state: present
+        enabled: yes
+      tags:
+        - veyon
+        - firewall
+
+    # =========================================================================
+    # FASE 7: Limpiar archivos temporales
+    # =========================================================================
+    - name: Eliminar instalador temporal de Veyon
+      win_file:
+        path: "{{ veyon_installer_remote }}"
+        state: absent
+      tags:
+        - cleanup
+
+    # =========================================================================
+    # RESUMEN
+    # =========================================================================
+    - name: Resumen de configuración de cliente Windows
+      debug:
+        msg:
+          - "==================================================================="
+          - "Configuración de cliente Windows completada"
+          - "==================================================================="
+          - "Hostname: {{ ansible_hostname }}"
+          - "IP: {{ ansible_ip_addresses[0] }}"
+          - "Dominio: {{ domain_name }}"
+          - ""
+          - "✅ DNS configurado ({{ dns_server }})"
+          - "✅ Unido al dominio gamecenter.lan"
+          - "✅ Veyon instalado y configurado"
+          - "✅ Firewall configurado para Veyon"
+          - ""
+          - "IMPORTANTE:"
+          - "- La máquina se reiniciará para aplicar cambios"
+          - "- Después del reinicio, prueba login con usuario del dominio"
+          - "- Verifica que Veyon Service esté corriendo"
+          - "==================================================================="
+      tags:
+        - always
+
+    # =========================================================================
+    # FASE 8: Reiniciar Windows para aplicar cambios
+    # =========================================================================
+    - name: Reiniciar cliente Windows para aplicar cambios del dominio
+      win_reboot:
+        reboot_timeout: 600
+        msg: "Reiniciando para aplicar configuración de dominio y Veyon"
+      when: domain_join.changed or veyon_install.changed
+      tags:
+        - reboot

@@ -1,0 +1,124 @@
+# Inventario de ejemplo para configuración de clientes
+# Copia este archivo como inventories/clients.yml y ajusta según tu entorno
+
+# ============================================================================
+# CLIENTES WINDOWS
+# ============================================================================
+[windows_clients]
+win11-vm ansible_host=192.168.1.100
+
+# Ejemplo con múltiples clientes Windows
+# win11-pc01 ansible_host=192.168.1.101
+# win11-pc02 ansible_host=192.168.1.102
+# win11-laptop01 ansible_host=192.168.1.103
+
+[windows_clients:vars]
+# Configuración WinRM
+ansible_connection=winrm
+ansible_winrm_transport=ntlm
+ansible_winrm_server_cert_validation=ignore
+ansible_port=5985
+
+# Credenciales (usuario local con privilegios de administrador)
+ansible_user=Administrator
+ansible_password=TuPasswordWindowsLocal
+
+# MEJOR: Usar Ansible Vault para passwords
+# ansible_password={{ vault_windows_local_admin_password }}
+
+
+# ============================================================================
+# CLIENTES LINUX (Ubuntu)
+# ============================================================================
+[linux_clients]
+ubuntu-vm ansible_host=192.168.1.101
+
+# Ejemplo con múltiples clientes Ubuntu
+# ubuntu-pc01 ansible_host=192.168.1.111
+# ubuntu-pc02 ansible_host=192.168.1.112
+# ubuntu-laptop01 ansible_host=192.168.1.113
+
+[linux_clients:vars]
+# Configuración SSH estándar
+ansible_connection=ssh
+ansible_port=22
+
+# Credenciales (usuario local con sudo)
+ansible_user=tu-usuario
+ansible_become=yes
+ansible_become_method=sudo
+ansible_become_password=tu-password-sudo
+
+# MEJOR: Usar Ansible Vault o SSH key
+# ansible_become_password={{ vault_ubuntu_sudo_password }}
+# ansible_ssh_private_key_file=~/.ssh/id_rsa
+
+
+# ============================================================================
+# GRUPO GENERAL: TODOS LOS CLIENTES
+# ============================================================================
+[all_clients:children]
+windows_clients
+linux_clients
+
+
+# ============================================================================
+# VARIABLES GLOBALES
+# ============================================================================
+[all:vars]
+# Dominio Active Directory
+domain_name=gamecenter.lan
+domain_controller=192.168.1.10
+
+# Veyon
+veyon_master_key_path=gamecenter.key
+veyon_service_port=11100
+
+# Configuración de red
+dns_primary=192.168.1.10
+dns_secondary=192.168.1.1
+ntp_server=192.168.1.10
+
+
+# ============================================================================
+# NOTAS DE CONFIGURACIÓN
+# ============================================================================
+#
+# 1. SEGURIDAD - NO dejes passwords en texto plano
+#    Usa Ansible Vault:
+#    
+#    ansible-vault create group_vars/all/vault.yml
+#    
+#    Contenido del vault:
+#    vault_windows_local_admin_password: "password_seguro"
+#    vault_ubuntu_sudo_password: "password_seguro"
+#    vault_domain_admin_password: "password_zentyal_admin"
+#
+#    Luego ejecuta:
+#    ansible-playbook -i inventories/clients.yml playbooks/configure_clients.yml --ask-vault-pass
+#
+# 2. SSH KEYS para Ubuntu (Más seguro que password)
+#    
+#    ssh-copy-id tu-usuario@192.168.1.101
+#    
+#    Luego comenta ansible_become_password y usa:
+#    ansible_become_password=
+#
+# 3. WinRM en Windows debe estar habilitado
+#    
+#    Ejecutar en cada Windows (PowerShell como Admin):
+#    
+#    winrm quickconfig -q
+#    Set-Item WSMan:\localhost\Service\Auth\Basic -Value $true
+#    Set-Item WSMan:\localhost\Service\AllowUnencrypted -Value $true
+#    Set-NetFirewallRule -Name "WINRM-HTTP-In-TCP" -RemoteAddress Any
+#
+# 4. Verificar conectividad antes de ejecutar playbook
+#    
+#    # Probar Windows
+#    ansible windows_clients -i inventories/clients.yml -m win_ping
+#    
+#    # Probar Ubuntu
+#    ansible linux_clients -i inventories/clients.yml -m ping
+#
+# ============================================================================

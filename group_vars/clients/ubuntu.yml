@@ -1,0 +1,131 @@
+---
+# Variables para clientes Ubuntu
+# Configuración base para estaciones de trabajo Ubuntu
+
+# Configuración de red
+ubuntu_network:
+  dns_servers:
+    - 192.168.1.10  # Zentyal
+    - 192.168.1.1   # OPNsense (backup)
+  search_domains:
+    - gamecenter.lan
+  ipv6_enabled: true
+
+# Paquetes a instalar
+ubuntu_packages_base:
+  - vim
+  - git
+  - curl
+  - wget
+  - htop
+  - net-tools
+  - openssh-server
+  - python3
+  - python3-pip
+
+ubuntu_packages_desktop:
+  - firefox
+  - thunderbird
+  - libreoffice
+  - vlc
+  - gimp
+  # Añade más según necesites
+
+ubuntu_packages_dev:
+  - build-essential
+  - docker.io
+  - docker-compose
+  - code  # Visual Studio Code
+  # Añade más según necesites
+
+# Configuración de usuario
+ubuntu_users:
+  create_local_admin: true
+  admin_username: "localadmin"
+  # admin_password: "{{ vault_ubuntu_admin_password }}"  # Usar Ansible Vault
+
+# Unirse al dominio Active Directory (Zentyal)
+ubuntu_ad_join:
+  enabled: true
+  domain: "gamecenter.lan"
+  realm: "GAMECENTER.LAN"
+  domain_controller: "192.168.1.10"
+  # ad_username: "administrator"
+  # ad_password: "{{ vault_ad_admin_password }}"  # Usar Ansible Vault
+  create_home_dirs: true
+  default_shell: "/bin/bash"
+
+# Configuración de SSH
+ubuntu_ssh:
+  enabled: true
+  port: 22
+  permit_root_login: false
+  password_authentication: true
+  pubkey_authentication: true
+
+# Configuración de firewall (UFW)
+ubuntu_firewall:
+  enabled: true
+  default_policy: "deny"
+  allow_ssh: true
+  allow_rdp: false
+  custom_rules:
+    - { port: 80, proto: tcp, comment: "HTTP" }
+    - { port: 443, proto: tcp, comment: "HTTPS" }
+
+# Configuración de timezone y locale
+ubuntu_system:
+  timezone: "Europe/Madrid"
+  locale: "es_ES.UTF-8"
+  keyboard_layout: "es"
+
+# Actualizaciones automáticas
+ubuntu_updates:
+  auto_update: true
+  auto_security_updates: true
+  reboot_if_required: false
+  reboot_time: "03:00"
+
+# Configuración de Docker (si está instalado)
+ubuntu_docker:
+  enabled: false
+  add_users_to_group:
+    - "{{ ansible_user }}"
+  daemon_config:
+    log_driver: "json-file"
+    log_opts:
+      max_size: "10m"
+      max_file: "3"
+
+# Monitoreo y logs
+ubuntu_monitoring:
+  install_agent: false
+  # zabbix_server: "192.168.1.20"
+  # grafana_agent: false
+
+# Backup
+ubuntu_backup:
+  enabled: false
+  destination: "rsync://192.168.1.20/backups/"
+  schedule: "0 1 * * *"  # Diario a la 1 AM
+  paths:
+    - /home
+    - /etc
+    - /var/www  # Si aplica
+
+# Personalización del escritorio (GNOME)
+ubuntu_desktop:
+  wallpaper: "/usr/share/backgrounds/warty-final-ubuntu.png"
+  theme: "Yaru-dark"
+  icon_theme: "Yaru"
+  auto_hide_launcher: false
+  favorites:
+    - firefox.desktop
+    - org.gnome.Nautilus.desktop
+    - org.gnome.Terminal.desktop
+
+# Scripts de post-instalación
+ubuntu_custom_scripts:
+  enabled: false
+  scripts_dir: "/opt/custom-scripts"
+  # Añade scripts personalizados aquí

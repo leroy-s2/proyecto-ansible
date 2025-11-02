@@ -25,11 +25,4 @@
         - opn_dep_install.failed
         - "'system needs to be upgraded beforehand' not in opn_dep_install.msg"
       loop:
-        - 'os-squid'
-        - 'os-frr'
-        - 'os-bind'
-        - 'os-acme-client'
-        - 'os-postfix'
-        - 'os-nginx'
-        - 'os-haproxy'
-        - 'os-wazuh-agent'
+        - 'os-kea'  # DHCPv6 service

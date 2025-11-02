@@ -1,0 +1,238 @@
+---
+# Playbook para configurar Zentyal Server
+# Active Directory + DNS para gamecenter.lan
+# Uso: ansible-playbook -i inventories/production.yml playbooks/zentyal/zentyal_setup.yml
+
+- name: Configurar Zentyal Server
+  hosts: zentyal_servers
+  gather_facts: yes
+  become: yes
+  
+  tasks:
+    # =========================================================================
+    # FASE 1: Preparación del sistema
+    # =========================================================================
+    - name: Actualizar repositorios
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+      tags:
+        - preparation
+        
+    - name: Instalar dependencias base
+      apt:
+        name:
+          - software-properties-common
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+        state: present
+      tags:
+        - preparation
+
+    # =========================================================================
+    # FASE 2: Instalar Zentyal
+    # =========================================================================
+    - name: Añadir repositorio de Zentyal
+      apt_repository:
+        repo: "ppa:zentyal/7.0"
+        state: present
+        update_cache: yes
+      tags:
+        - install
+        
+    - name: Instalar Zentyal core
+      apt:
+        name: zentyal
+        state: present
+      tags:
+        - install
+        
+    - name: Instalar módulos de Zentyal
+      apt:
+        name: "zentyal-{{ item.name }}"
+        state: present
+      loop: "{{ zentyal_modules_enabled }}"
+      tags:
+        - install
+        - modules
+
+    # =========================================================================
+    # FASE 3: Configuración de red
+    # =========================================================================
+    - name: Configurar interfaz de red
+      template:
+        src: templates/zentyal/netplan.yml.j2
+        dest: /etc/netplan/01-netcfg.yaml
+        mode: '0600'
+      tags:
+        - network
+      # Nota: Requiere template
+
+    - name: Aplicar configuración de red
+      command: netplan apply
+      tags:
+        - network
+      when: false  # Solo si cambias la red
+
+    # =========================================================================
+    # FASE 4: Configurar DNS
+    # =========================================================================
+    - name: Configurar servidor DNS
+      template:
+        src: templates/zentyal/dns_zones.j2
+        dest: /etc/zentyal/dns-zones.conf
+      tags:
+        - dns
+      notify: Restart Zentyal DNS
+      # Nota: Requiere template
+
+    # =========================================================================
+    # FASE 5: Configurar Samba/Active Directory
+    # =========================================================================
+    - name: Provisionar Active Directory
+      command: >
+        samba-tool domain provision
+        --realm={{ zentyal_samba.realm }}
+        --domain={{ zentyal_samba.domain }}
+        --adminpass={{ zentyal_samba.admin_password }}
+        --server-role=dc
+        --use-rfc2307
+      args:
+        creates: /var/lib/samba/private/sam.ldb
+      tags:
+        - samba
+        - ad
+      when: zentyal_samba.mode == 'adc'
+
+    # =========================================================================
+    # FASE 6: Crear usuarios y grupos
+    # =========================================================================
+    - name: Crear grupos
+      command: >
+        samba-tool group add "{{ item.name }}"
+        --description="{{ item.description }}"
+      loop: "{{ zentyal_groups }}"
+      tags:
+        - users
+      ignore_errors: yes  # Puede que ya existan
+
+    - name: Crear usuarios
+      command: >
+        samba-tool user create "{{ item.username }}"
+        "{{ item.password }}"
+        --given-name="{{ item.firstname }}"
+        --surname="{{ item.lastname }}"
+      loop: "{{ zentyal_users }}"
+      tags:
+        - users
+      no_log: true  # No mostrar contraseñas
+      ignore_errors: yes  # Puede que ya existan
+
+    - name: Añadir usuarios a grupos
+      command: >
+        samba-tool group addmembers "{{ item.1 }}" "{{ item.0.username }}"
+      with_subelements:
+        - "{{ zentyal_users }}"
+        - groups
+      tags:
+        - users
+      ignore_errors: yes
+
+    # =========================================================================
+    # FASE 7: Configurar shares
+    # =========================================================================
+    - name: Crear directorios para shares
+      file:
+        path: "{{ item.path }}"
+        state: directory
+        mode: '0775'
+      loop: "{{ zentyal_shares }}"
+      tags:
+        - shares
+
+    # =========================================================================
+    # FASE 8: Configurar backup
+    # =========================================================================
+    - name: Crear directorio de backup
+      file:
+        path: "{{ zentyal_backup.destination }}"
+        state: directory
+        mode: '0700'
+      when: zentyal_backup.enabled
+      tags:
+        - backup
+
+    - name: Configurar backup automático con cron
+      cron:
+        name: "Zentyal backup"
+        minute: "0"
+        hour: "2"
+        job: "/usr/share/zentyal/backup-tool --backup {{ zentyal_backup.destination }}"
+        user: root
+      when: zentyal_backup.enabled
+      tags:
+        - backup
+
+    # =========================================================================
+    # FASE 9: Habilitar módulos de Zentyal
+    # =========================================================================
+    - name: Habilitar módulos de Zentyal
+      command: "zs {{ item.name }} enable"
+      loop: "{{ zentyal_modules_enabled }}"
+      tags:
+        - modules
+      ignore_errors: yes
+
+    # =========================================================================
+    # FASE 10: Configurar actualizaciones automáticas
+    # =========================================================================
+    - name: Configurar actualizaciones automáticas
+      apt:
+        name: unattended-upgrades
+        state: present
+      when: zentyal_updates.auto_update
+      tags:
+        - updates
+
+    - name: Configurar política de actualizaciones
+      template:
+        src: templates/zentyal/unattended-upgrades.j2
+        dest: /etc/apt/apt.conf.d/50unattended-upgrades
+      when: zentyal_updates.auto_update
+      tags:
+        - updates
+      # Nota: Requiere template
+
+    # =========================================================================
+    # RESUMEN
+    # =========================================================================
+    - name: Resumen de configuración
+      debug:
+        msg:
+          - "==================================================================="
+          - "Configuración de Zentyal completada"
+          - "==================================================================="
+          - "Dominio: {{ zentyal_config.domain }}"
+          - "IP: {{ zentyal_config.ip_address }}"
+          - "Módulos instalados: {{ zentyal_modules_enabled | map(attribute='name') | list | join(', ') }}"
+          - ""
+          - "IMPORTANTE:"
+          - "1. Accede a la GUI: https://{{ zentyal_config.ip_address }}:8443"
+          - "2. Usuario: administrator"
+          - "3. Contraseña: {{ zentyal_samba.admin_password }}"
+          - ""
+          - "Próximos pasos:"
+          - "- Configura el reenvío DNS a OPNsense en la GUI"
+          - "- Verifica que el AD esté funcionando"
+          - "- Une los clientes al dominio"
+          - "==================================================================="
+      tags:
+        - always
+
+  handlers:
+    - name: Restart Zentyal DNS
+      service:
+        name: zentyal-dns
+        state: restarted

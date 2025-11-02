@@ -1,0 +1,46 @@
+---
+# Configuración del servicio DNS (Unbound)
+
+# Configuración general de Unbound
+opnsense_unbound_general:
+  enabled: true
+  port: 53
+  interfaces:
+    - 'all'  # Escuchar en todas las interfaces
+  dnssec: false  # DNSSEC (opcional, puede causar problemas con algunos dominios)
+  dns64: true  # DNS64 habilitado (para el bug del cliente Ubuntu)
+  dns64_prefix: '64:ff9b::/96'  # Prefijo DNS64 estándar (ajusta si necesitas otro)
+  aaaa_only_mode: false
+  register_dhcp_leases: true  # Registrar leases DHCP en DNS
+  dhcp_domain: 'gamecenter.lan'  # Dominio DHCP
+  register_dhcp_static_mappings: true  # Registrar mapeos estáticos
+  register_ipv6_link_local: false  # No registrar direcciones link-local
+  register_system_records: true  # Registrar registros del sistema
+  txt: true  # Registros TXT
+  flush_dns_cache: false  # No limpiar caché al aplicar cambios
+  local_zone_type: 'transparent'  # Tipo de zona local
+  reload: true  # Recargar servicio al aplicar cambios
+
+# Dominios privados
+opnsense_unbound_private_domains:
+  - 'gamecenter.lan'
+
+# Reenvío de consultas DNS (Query Forwarding)
+# Reenviar consultas del dominio gamecenter.lan al servidor Zentyal
+opnsense_unbound_forwards:
+  - domain: 'gamecenter.lan'
+    target: '192.168.1.10'  # IP del servidor Zentyal
+    enabled: true
+    description: 'Forward queries to Zentyal server'
+
+# Hosts estáticos (opcional - ejemplos)
+# opnsense_unbound_hosts:
+#   - hostname: 'zentyal'
+#     domain: 'gamecenter.lan'
+#     ip: '192.168.1.10'
+#     description: 'Zentyal Server'
+#   
+#   - hostname: 'opnsense'
+#     domain: 'gamecenter.lan'
+#     ip: '192.168.1.1'
+#     description: 'OPNsense Router'

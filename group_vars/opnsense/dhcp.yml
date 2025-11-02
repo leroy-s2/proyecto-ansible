@@ -1,0 +1,21 @@
+---
+# Configuración del servicio DHCPv6 (Kea)
+
+# Configuración general de DHCP Kea
+opnsense_dhcp_general:
+  enabled: true
+  interfaces:
+    - 'lan'  # Habilitar DHCPv6 en la interfaz LAN
+  fw_rules: true  # Crear reglas de firewall automáticas
+  lifetime: 86400  # Tiempo de vida del lease (24 horas en segundos)
+
+# Subredes DHCPv6 - IMPORTANTE: La subred debe coincidir con la configuración IPv6 de la interfaz
+opnsense_dhcp_subnets:
+  - subnet: "fd00:10::/64"  # Red IPv6 de tu LAN
+    pools:
+      - "fd00:10::1000-fd00:10::2000"  # Rango de IPs asignables
+    auto_options: false  # No usar opciones automáticas
+    gateway: "fd00:10::1"  # Gateway (tu OPNsense)
+    dns: "fd00:10::1"  # Servidor DNS (tu OPNsense con Unbound)
+    domain: "gamecenter.lan"  # Dominio de búsqueda
+    description: "DHCPv6 Subnet for LAN"
