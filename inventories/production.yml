@@ -5,17 +5,23 @@
 all:
   children:
     # =========================================================================
-    # OPNsense - Router/Firewall
+    # OPNsense - Router/Firewall (PRE-CONFIGURADO EN ESXi)
     # =========================================================================
-    opnsense_routers:
-      hosts:
-        opnsense:
-          ansible_host: 192.168.1.1
-          api_credential_file: "{{ lookup('env', 'HOME') }}/.opnsense/api_credentials.txt"
-          ssl_verify: false
-      vars:
-        # Variables específicas para OPNsense
-        ansible_connection: local  # Usamos API, no SSH
+    # NOTA: OPNsense debe estar pre-instalado y configurado manualmente
+    #       - IP: 192.168.1.1
+    #       - DHCPv4 y DHCPv6 configurados
+    #       - DNS configurado
+    #       - Respaldo disponible en ESXi
+    # 
+    # Si necesitas configurar OPNsense vía API, descomenta:
+    # opnsense_routers:
+    #   hosts:
+    #     opnsense:
+    #       ansible_host: 192.168.1.1
+    #       api_credential_file: "{{ lookup('env', 'HOME') }}/.opnsense/api_credentials.txt"
+    #       ssl_verify: false
+    #   vars:
+    #     ansible_connection: local
         
     # =========================================================================
     # Zentyal - Servidor de Directorio Activo y DNS

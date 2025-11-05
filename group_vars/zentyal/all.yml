@@ -86,46 +86,153 @@ zentyal_samba:
     min_age: 1
     history: 24
 
-# Usuarios por defecto a crear
+# ============================================================================
+# GRUPOS (Roles de Zentyal) - Aquí defines los permisos/roles de tu dominio
+# ============================================================================
+# IMPORTANTE: Estos NO son roles de Ansible, son grupos de Active Directory
+
+zentyal_groups:
+  - name: "GameAdmins"
+    description: "Administradores del Centro de Gaming - Control total"
+    gid: 10001  # Opcional: ID específico
+  
+  - name: "Gamers"
+    description: "Jugadores con acceso limitado a juegos"
+    gid: 10002
+  
+  - name: "Profesores"
+    description: "Personal docente con acceso administrativo"
+    gid: 10003
+  
+  - name: "IT Staff"
+    description: "Personal técnico de sistemas"
+    gid: 10004
+
+# ============================================================================
+# USUARIOS - Aquí defines quién tiene acceso al dominio
+# ============================================================================
+
 zentyal_users:
+  # === ADMINISTRADORES ===
+  - username: "profesor-fernando"
+    firstname: "Fernando"
+    lastname: "Asin"
+    password: "{{ vault_password_fernando }}"  # Usar Ansible Vault
+    email: "fernando@gamecenter.lan"
+    groups:
+      - "GameAdmins"
+      - "Profesores"
+      - "Domain Admins"
+    description: "Profesor y administrador principal"
+  
   - username: "leroy"
     firstname: "Leroy"
-    lastname: "User"
-    password: "{{ vault_leroy_password }}"  # Usar Ansible Vault
+    lastname: "Admin"
+    password: "{{ vault_password_leroy }}"
+    email: "leroy@gamecenter.lan"
     groups:
-      - "Domain Admins"
-      - "Administrators"
-  # Añade más usuarios según necesites
-  # - username: "user1"
-  #   firstname: "User"
-  #   lastname: "One"
-  #   password: "{{ vault_user1_password }}"
-  #   groups:
-  #     - "Domain Users"
-
-# Grupos por defecto a crear
-zentyal_groups:
-  - name: "IT Staff"
-    description: "Personal de TI"
-  - name: "Developers"
-    description: "Desarrolladores"
-  # Añade más grupos según necesites
-
-# Compartidos de red (shares)
-zentyal_shares:
-  - name: "Public"
-    path: "/home/samba/shares/public"
-    comment: "Carpeta pública"
-    guest_access: true
-    users:
-      - "Domain Users"
-  - name: "IT"
-    path: "/home/samba/shares/it"
-    comment: "Carpeta de TI"
-    guest_access: false
-    users:
+      - "GameAdmins"
       - "IT Staff"
-  # Añade más shares según necesites
+      - "Domain Admins"
+    description: "Administrador de sistemas"
+  
+  # === JUGADORES (PC-01 a PC-20) ===
+  - username: "gamer_01"
+    firstname: "PC"
+    lastname: "G.C-01"
+    password: "{{ vault_password_gamers }}"  # Misma contraseña para todos
+    email: "gamer01@gamecenter.lan"
+    groups:
+      - "Gamers"
+    description: "Estación de juego 01"
+  
+  - username: "gamer_02"
+    firstname: "PC"
+    lastname: "G.C-02"
+    password: "{{ vault_password_gamers }}"
+    email: "gamer02@gamecenter.lan"
+    groups:
+      - "Gamers"
+    description: "Estación de juego 02"
+  
+  # Añade más jugadores según necesites:
+  # - username: "gamer_03"
+  #   firstname: "PC"
+  #   lastname: "G.C-03"
+  #   password: "{{ vault_password_gamers }}"
+  #   groups: ["Gamers"]
+
+# ============================================================================
+# CARPETAS COMPARTIDAS (Shares)
+# ============================================================================
+
+zentyal_shares:
+  # === JUEGOS ===
+  - name: "Juegos"
+    path: "/home/samba/shares/Juegos"
+    comment: "Biblioteca de Juegos - Steam, Epic, etc."
+    guest_access: false
+    read_only: false
+    acl:
+      - type: "group"
+        name: "GameAdmins"
+        permission: "read-write"
+      - type: "group"
+        name: "Gamers"
+        permission: "read-only"
+  
+  # === DOCUMENTOS ===
+  - name: "Documentos"
+    path: "/home/samba/shares/Documentos"
+    comment: "Documentos y manuales compartidos"
+    guest_access: false
+    acl:
+      - type: "group"
+        name: "GameAdmins"
+        permission: "read-write"
+      - type: "group"
+        name: "Profesores"
+        permission: "read-write"
+      - type: "group"
+        name: "Gamers"
+        permission: "read-only"
+  
+  # === CONFIGURACIONES ===
+  - name: "Configs"
+    path: "/home/samba/shares/Configs"
+    comment: "Archivos de configuración de juegos"
+    guest_access: false
+    acl:
+      - type: "group"
+        name: "GameAdmins"
+        permission: "read-write"
+      - type: "group"
+        name: "Gamers"
+        permission: "read-only"
+  
+  # === SOLO ADMINISTRADORES ===
+  - name: "Admin"
+    path: "/home/samba/shares/Admin"
+    comment: "Carpeta administrativa - Solo administradores"
+    guest_access: false
+    acl:
+      - type: "group"
+        name: "GameAdmins"
+        permission: "read-write"
+      - type: "group"
+        name: "IT Staff"
+        permission: "read-write"
+  
+  # === PÚBLICO (solo lectura para invitados) ===
+  - name: "Public"
+    path: "/home/samba/shares/Public"
+    comment: "Archivos públicos de acceso general"
+    guest_access: true
+    read_only: true
+    acl:
+      - type: "group"
+        name: "Domain Users"
+        permission: "read-only"
 
 # Configuración de correo (opcional)
 # zentyal_mail:

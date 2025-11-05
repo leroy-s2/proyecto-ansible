@@ -1,0 +1,33 @@
+# ============================================================================
+# Definición de VMs a crear
+# ============================================================================
+# Este archivo define qué VMs crear. Edítalo según tus necesidades.
+
+vms = {
+  # Zentyal Server
+  "zentyal-server" = {
+    type        = "zentyal"
+    ip_address  = "192.168.1.10"
+    num_cpus    = 2
+    memory_mb   = 4096
+    disk_size_gb = 100
+  }
+
+  # Cliente Ubuntu ejemplo
+  # "ubuntu-client-01" = {
+  #   type        = "ubuntu"
+  #   ip_address  = "192.168.1.100"
+  #   num_cpus    = 2
+  #   memory_mb   = 4096
+  #   disk_size_gb = 80
+  # }
+
+  # Cliente Windows ejemplo
+  # "windows-client-01" = {
+  #   type        = "windows"
+  #   ip_address  = "192.168.1.150"
+  #   num_cpus    = 2
+  #   memory_mb   = 4096
+  #   disk_size_gb = 80
+  # }
+}

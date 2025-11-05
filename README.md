@@ -1,53 +1,80 @@
-# 🏰 Infraestructura gamecenter.lan con Ansible
+# 🏰 Infraestructura gamecenter.lan con Terraform + Ansible
 
-Proyecto de automatización completa para una infraestructura de red con OPNsense, Zentyal (Active Directory + DNS) y clientes Ubuntu/Windows.
+Proyecto de automatización para gestión de infraestructura de red con **OPNsense** (pre-configurado), **Zentyal** (Active Directory + DNS) y clientes **Ubuntu/Windows** desplegados dinámicamente en **VMware ESXi** usando **Terraform**.
 
 ---
 
-## 📊 Arquitectura
+## 🌟 Nueva Arquitectura (Actualizada)
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                       INTERNET                              │
-│                     (IPv4 + IPv6)                           │
-└────────────────────────┬────────────────────────────────────┘
-                         │
-                         ▼
-              ┌──────────────────────┐
-              │  OPNsense Router     │
-              │  192.168.1.1         │
-              │  fd00:10::1          │
-              │                      │
-              │  - DHCPv6 (Kea)      │
-              │  - DNS (Unbound)     │
-              │  - DNS64             │
-              │  - Router Adverts    │
-              └──────────┬───────────┘
-                         │
-        ┌────────────────┴─────────────────┐
-        │          LAN (192.168.1.0/24)    │
-        │          IPv6 (fd00:10::/64)     │
-        └─┬────────────┬──────────────┬────┘
-          │            │              │
-          ▼            ▼              ▼
-    ┌─────────┐  ┌──────────┐  ┌──────────┐
-    │ Zentyal │  │  Ubuntu  │  │ Windows  │
-    │ Server  │  │ Clients  │  │ Clients  │
-    │         │  │          │  │          │
-    │ - AD DC │  │ - Domain │  │ - Domain │
-    │ - DNS   │  │   Member │  │   Member │
-    │ - DHCP* │  │          │  │          │
-    └─────────┘  └──────────┘  └──────────┘
-     .10           .100+          .150+
+│                    Tu Máquina Física                        │
+│               (IP: 192.168.1.x via DHCP)                    │
+│                                                             │
+│    • Ejecuta: Terraform + Ansible                          │
+│    • Gestiona: Creación y configuración de VMs             │
+└─────────────────────────┬───────────────────────────────────┘
+                          │
+                          │ Ethernet
+                          │
+┌─────────────────────────▼───────────────────────────────────┐
+│                    VMware ESXi Server                       │
+│                                                             │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │  🔥 OPNsense Router (PRE-CONFIGURADO)              │   │
+│  │     • IP: 192.168.1.1                              │   │
+│  │     • DHCPv4 + DHCPv6 activos                      │   │
+│  │     • DNS con forwarding a Zentyal                 │   │
+│  │     • Backup disponible                            │   │
+│  └─────────────────────────────────────────────────────┘   │
+│           │                                                 │
+│           └──────LAN (192.168.1.0/24)──────────┐           │
+│                                                 │           │
+│  ┌──────────────────────────────────────────────▼────────┐ │
+│  │  📦 VMs Creadas Dinámicamente (Terraform)           │ │
+│  ├──────────────────────────────────────────────────────┤ │
+│  │  🖥️  Zentyal Server (192.168.1.10)                 │ │
+│  │     • Active Directory DC                           │ │
+│  │     • DNS autoritativo para gamecenter.lan          │ │
+│  │     • Gestión de usuarios/grupos                    │ │
+│  ├──────────────────────────────────────────────────────┤ │
+│  │  🐧 Ubuntu Clients (192.168.1.100+)                │ │
+│  │     • Miembros del dominio                          │ │
+│  │     • Software personalizado                        │ │
+│  ├──────────────────────────────────────────────────────┤ │
+│  │  🪟 Windows Clients (192.168.1.150+)               │ │
+│  │     • Miembros del dominio                          │ │
+│  │     • Software vía Chocolatey                       │ │
+│  └──────────────────────────────────────────────────────┘ │
+└─────────────────────────────────────────────────────────────┘
 ```
+
+**Cambios clave:**
+- ✅ **OPNsense NO se crea con Ansible** - Debe estar pre-instalado en ESXi
+- ✅ **Terraform gestiona creación de VMs** - Usando ISOs existentes en ESXi
+- ✅ **Script interactivo `create_vm.sh`** - Asistente tipo consola para crear VMs
+- ✅ **Ansible configura las VMs** - Una vez creadas e instaladas
 
 ---
 
-## 📁 Estructura del Proyecto
+## 📁 Estructura del Proyecto (Actualizada)
 
 ```
 ansible-opnsense/
 ├── README.md                      # Este archivo
+├── REQUISITOS_ESXI.md            # ⭐ NUEVO - Requisitos detallados de ESXi
+├── create_vm.sh                   # ⭐ NUEVO - Script CLI para crear VMs
+│
+├── terraform/                     # ⭐ NUEVO - Infraestructura como código
+│   ├── provider.tf                # Provider de ESXi
+│   ├── variables.tf               # Variables globales
+│   ├── main.tf                    # Configuración principal
+│   ├── outputs.tf                 # Salidas (IPs, inventario)
+│   ├── terraform.tfvars.example   # Ejemplo de configuración
+│   ├── vms.tfvars.example         # Ejemplo de VMs a crear
+│   └── modules/
+│       └── vm/                    # Módulo reutilizable para VMs
+│
 ├── ansible.cfg                    # Configuración de Ansible
 ├── check_requirements.sh          # ⭐ Script de verificación de requisitos
 ├── setup.sh                       # Script de setup automático
@@ -102,25 +129,46 @@ ansible-opnsense/
 
 ## 🚀 Inicio Rápido
 
-### Requisitos previos
+### Requisitos Previos
 
-1. **Python 3** y **Ansible** instalados
-2. Colección **oxlorg.opnsense** instalada
-3. Credenciales de API de OPNsense configuradas
+⚠️ **IMPORTANTE**: Lee primero [`REQUISITOS_ESXI.md`](REQUISITOS_ESXI.md)
 
-### Setup automático (recomendado)
+1. ✅ **VMware ESXi 6.5+** instalado y funcionando
+2. ✅ **OPNsense pre-instalado** en ESXi con backup disponible
+3. ✅ **SSH habilitado** en ESXi
+4. ✅ **ISOs subidas** a ESXi (Zentyal, Ubuntu, Windows)
+5. ✅ **Tu máquina física** recibiendo IP de OPNsense (192.168.1.x)
+6. ✅ **Terraform** instalado en tu máquina
+7. ✅ **Ansible** instalado en tu máquina
+
+### Setup Inicial
+
+#### 1. Configurar Terraform
 
 ```bash
-./setup.sh
+cd terraform/
+
+# Copiar archivo de ejemplo
+cp terraform.tfvars.example terraform.tfvars
+
+# Editar con tus credenciales de ESXi
+nano terraform.tfvars
 ```
 
-Este script instalará todas las dependencias y configurará las credenciales.
+Contenido básico de `terraform.tfvars`:
 
-### Setup manual
+```hcl
+esxi_hostname      = "192.168.1.5"      # IP de tu ESXi
+esxi_username      = "root"
+esxi_password      = "tu_password"
+datastore          = "datastore1"
+iso_datastore_path = "/vmfs/volumes/datastore1/ISO"
+```
+
+#### 2. Inicializar Terraform
 
 ```bash
-# 1. Instalar dependencias
-pip3 install httpx ansible
+terraform init
 
 # 2. Instalar colección de OPNsense
 ansible-galaxy collection install oxlorg.opnsense

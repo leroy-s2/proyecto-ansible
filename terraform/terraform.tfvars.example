@@ -1,0 +1,28 @@
+# ============================================================================
+# Configuración de ESXi
+# ============================================================================
+# Copia este archivo a terraform.tfvars y ajusta los valores
+
+# Conexión a ESXi
+esxi_hostname = "192.168.1.5"        # IP de tu servidor ESXi
+esxi_hostport = 22
+esxi_username = "root"
+esxi_password = "TU_PASSWORD_AQUI"   # ⚠️ NO COMPARTIR
+
+# Red
+network_name  = "VM Network"         # Nombre del port group en ESXi
+domain_name   = "gamecenter.lan"
+dns_servers   = ["192.168.1.10"]     # Zentyal DNS
+gateway       = "192.168.1.1"        # OPNsense
+
+# Almacenamiento
+datastore           = "datastore1"
+iso_datastore_path  = "/vmfs/volumes/datastore1/ISO"
+
+# ISOs disponibles (ajusta los nombres según tus archivos en Silva_iso)
+# Ruta completa ejemplo: /vmfs/volumes/datastore1/Silva_iso/zentyal-8.0-development-amd64.iso
+iso_files = {
+  zentyal  = "zentyal-8.0-development-amd64.iso"
+  ubuntu   = "ubuntu-22.04.3-desktop-amd64.iso"      # Ajusta al nombre real
+  windows  = "Windows-x2_Vivantic.ISO"               # O el que uses
+}

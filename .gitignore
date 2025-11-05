@@ -9,3 +9,20 @@ venv/
 .coverage
 .coverage.*
 __pycache__
+
+# Terraform
+terraform/.terraform/
+terraform/.terraform.lock.hcl
+terraform/terraform.tfstate
+terraform/terraform.tfstate.backup
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars
+terraform/vms.tfvars
+terraform/.terraform.tfstate.lock.info
+
+# Archivos sensibles
+**/api_credentials.txt
+**/*_password*.txt
+**/*_secret*.txt
+group_vars/**/vault.yml
